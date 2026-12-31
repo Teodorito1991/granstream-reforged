@@ -26,7 +26,7 @@ import guide
 INK, BG, PANEL, FIELD = '#07121e', '#0c1a29', '#14273a', '#203951'
 GOLD, WHITE, MUTED = '#f2cb85', '#fff4da', '#afc6d6'
 PAGES = ['Home', 'Graphics', 'Difficulty', 'Controls', 'Saves', 'Profiles', 'Diagnostics']
-VERSION = 'v0.5.0-rc.2'
+VERSION = 'v0.5.0'
 
 
 def label(parent, text, size=15, color=WHITE, family='Segoe UI'):
@@ -460,6 +460,8 @@ class App(tk.Tk):
             r3 = add_row('Speed & Smoothness')
             add_toggle(r3, 'beetle_gte_oc', 'GTE Overclock')
             add_toggle(r3, 'beetle_cd_precache', 'CD Precache (RAM)')
+            if (m.HOME / 'eon').is_dir():
+                add_toggle(r3, 'hd_eon', 'HD Eon')
 
             r4 = add_row('HD Texture Packs (Vulkan)')
             add_toggle(r4, 'beetle_replace_tex', 'Replace Textures')
@@ -477,21 +479,9 @@ class App(tk.Tk):
             folder.mkdir(parents=True, exist_ok=True)
             os.startfile(folder)
 
-        def preview():
-            if not msg.askokcancel('HD Eon preview',
-                    'Exploration only. Press B to switch heads. Uses Vulkan and a separate card. '
-                    'Your current Beetle card is copied only on first launch. Preview saves stay separate.',
-                    parent=win):
-                return
-            win.destroy()
-            self.worker(lambda: m.preview_eon(self.db['paths'], self.profile),
-                        lambda seconds: self.show('Home'), 'Running HD Eon preview…')
-
         draw()
         bar = tk.Frame(frame, bg=BG)
         bar.pack(fill='x', pady=(10, 0))
-        if (m.HOME / 'eon').is_dir():
-            button(bar, 'Try HD Eon', preview, padx=8).pack(side='left', padx=4)
         button(bar, 'HD Texture Studio…', lambda: (win.destroy(), self.open_texture_studio()), True).pack(side='left')
         button(bar, 'Open textures folder', open_tex).pack(side='left', padx=8)
         button(bar, 'Close', win.destroy).pack(side='right')
@@ -1513,6 +1503,9 @@ class App(tk.Tk):
         box = tk.Text(self.inner, height=9, width=55, bg=INK, fg=MUTED, font=('Consolas', -13), padx=12, pady=10, wrap='word', relief='flat')
         box.pack(fill='both', expand=True)
         log = mednafen.PROGRAM.parent / 'session.log' if self.med else m.DATA / 'beetle/logs/retroarch.log'
+        hd_log = m.DATA / 'beetle-hd/logs/retroarch.log'
+        if not self.med and hd_log.exists() and (not log.exists() or hd_log.stat().st_mtime > log.stat().st_mtime):
+            log = hd_log
         if log.exists():
             with log.open(encoding='utf-8', errors='replace') as f:
                 # Core logs grow to megabytes. The shader-module lines carry no diagnostic value.

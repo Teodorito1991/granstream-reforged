@@ -17,7 +17,7 @@ Use Git for Windows and the .NET Framework x64 compiler. Review the staged tree 
 ```powershell
 .\installer\build.ps1
 Set-Location dist
-.\Reforged-Setup-0.5.0-rc.2.exe --test
+.\Reforged-Setup-0.5.0.exe --test
 ```
 
 Test mode requires an empty destination named GranstreamReforged in the working directory. It downloads dependencies without touching Start. Inspect the resulting private runtime and check the archive for secrets. Publish a checksum alongside any installer. Test the normal interactive install on a disposable account before claiming full installation coverage.

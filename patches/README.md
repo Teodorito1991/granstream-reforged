@@ -1,4 +1,4 @@
-# Enhancement contract · v0.5.0-rc.2
+# Enhancement contract · v0.5.0
 
 The trusted difficulty.json manifest pins schema, disc serial, exact track SHA-256 and supported backends. Challenge dependencies and modifier exclusions are checked by difficulty.py. profiles.resolve produces a copy of the active settings and a list of explanations. Both the launch path and Effective settings use this resolver. Review [the runtime evidence](../docs/PHASE2.md) before changing any gameplay policy.
 

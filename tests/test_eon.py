@@ -11,7 +11,7 @@ import profiles as m
 from test_cards import fixture
 
 
-class Preview(unittest.TestCase):
+class IntegratedHD(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -28,7 +28,6 @@ class Preview(unittest.TestCase):
             (self.pack / name).write_bytes(raw)
             hashes[name] = hashlib.sha256(raw).hexdigest()
         self.source = beetle.card(self.data, cue).path
-        self.preview = beetle.card(self.data / 'eon-preview', cue).path
         cards.atomic(self.source, fixture('Original'))
         self.profile = m.fresh()['profiles']['Default']
         for mock in (patch.object(m, 'HOME', home), patch.object(beetle, 'EON_PACK', hashes),
@@ -36,22 +35,28 @@ class Preview(unittest.TestCase):
             mock.start()
             self.addCleanup(mock.stop)
 
-    def test_isolation(self):
-        self.profile.update(beetle_driver='gl', beetle_ssaa=True)
+    def test_play(self):
         with patch.object(beetle.subprocess, 'call', return_value=0) as call:
-            m.preview_eon(self.paths, self.profile)
-            root = self.data / 'eon-preview' / 'beetle'
+            m.run(self.paths, self.profile)
+            root = self.data / 'beetle-hd'
             self.assertEqual(call.call_args.args[0][2], root / 'cores' / beetle.CORE_NAME)
-            self.assertIn('video_driver = "vulkan"', (root / 'retroarch.cfg').read_text())
-            self.assertEqual(self.profile['beetle_driver'], 'gl')
-            self.assertEqual(cards.read(self.preview), cards.read(self.source))
-            cards.atomic(self.preview, fixture('Preview'))
-            m.preview_eon(self.paths, self.profile)
-            self.assertEqual(cards.read(self.preview), fixture('Preview'))
+            cfg = (root / 'retroarch.cfg').read_text()
+            self.assertIn('beetle-hd/states', cfg.replace(chr(92), '/'))
+            self.assertIn('beetlecards', cfg)
             self.assertEqual(cards.read(self.source), fixture('Original'))
+            self.profile['hd_eon'] = False
             m.run(self.paths, self.profile)
             self.assertEqual(call.call_args.args[0][2], beetle.core_path(self.paths[2]))
             self.assertNotIn('reforged_models', (self.data / 'beetle/retroarch-core-options.cfg').read_text())
+
+    def test_compatibility(self):
+        self.assertTrue(m.resolve(m.migrate_profile({}), 'beetle')[0]['hd_eon'])
+        self.assertFalse(m.resolve(self.profile, 'mednafen')[0]['hd_eon'])
+        for changes in [dict(beetle_driver='gl'), dict(beetle_dump_tex=True),
+                        dict(beetle_replace_tex=True), dict(beetle_preset='Original')]:
+            self.assertFalse(m.resolve(dict(self.profile, **changes), 'beetle')[0]['hd_eon'])
+        self.pack.rename(self.pack.with_name('absent'))
+        self.assertFalse(m.resolve(self.profile, 'beetle')[0]['hd_eon'])
 
     def test_invalid_inputs(self):
         with patch.object(beetle.subprocess, 'call') as call:
@@ -63,9 +68,7 @@ class Preview(unittest.TestCase):
                     else:
                         path.write_bytes(raw)
                     with self.assertRaises(ValueError):
-                        m.preview_eon(self.paths, self.profile)
+                        m.run(self.paths, self.profile)
                 path.write_bytes(name.encode())
-            with self.assertRaises(ValueError):
-                m.preview_eon(['', '', 'mednafen.exe'], self.profile)
             call.assert_not_called()
-            self.assertFalse(self.preview.exists())
+            self.assertEqual(cards.read(self.source), fixture('Original'))

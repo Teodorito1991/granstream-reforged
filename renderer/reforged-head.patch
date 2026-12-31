@@ -1,0 +1,811 @@
+diff --git a/libretro.c b/libretro.c
+index 492bc9b..66e9db3 100644
+--- a/libretro.c
++++ b/libretro.c
+@@ -35,6 +35,7 @@ retro_input_state_t dbg_input_state_cb = 0;
+ #include "mednafen/psx/psx_mem.h"
+ #include "mednafen/error.h"
+ 
++#include "remaster/remaster.h"
+ #include "pgxp/pgxp_main.h"
+ #include "pgxp/pgxp_mem.h"
+ #include "pgxp/pgxp_state.h"
+@@ -6903,6 +6904,18 @@ static void check_variables(bool startup)
+             var.value && strcmp(var.value, "enabled") == 0;
+    }
+ 
++   var.key = BEETLE_OPT(reforged_models);
++   {
++      /* only a change of the option, so the key's choice is kept */
++      static int was = -1;
++      int now = 1;
++      if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
++         now = strcmp(var.value, "disabled") != 0;
++      if (now != was)
++         rm_enable(now != 0);
++      was = now;
++   }
++
+    var.key = BEETLE_OPT(pgxp_nclip);
+    if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+    {
+@@ -8264,12 +8277,16 @@ bool retro_load_game(const struct retro_game_info *info)
+    if (ret && sio_link_init(environ_cb))
+       sio_link_attach(content_is_pal && !fast_pal);
+ 
++   if (ret)
++      rm_load(retro_base_directory);
++
+    compatibility_runtime_ready = ret;
+    return ret;
+ }
+ 
+ void retro_unload_game(void)
+ {
++   rm_unload();
+    state_size_most = 0;
+    sio_link_detach();
+    PGXP_StateEnable(false);
+@@ -8397,6 +8414,15 @@ void retro_run(void)
+ 
+    psx_frame_hidden = !frame_shown();
+ 
++   if (input_state_cb)
++   {
++      static bool held;
++      const bool down = input_state_cb(0, RETRO_DEVICE_KEYBOARD, 0, RETROK_b) != 0;
++      if (down && !held)
++         rm_enable(!rm_enabled());
++      held = down;
++   }
++
+    /* Keep the HDR encode in sync with the frontend's live HDR controls.
+     * RetroArch's paper-white and Colour Boost sliders change at runtime and
+     * do NOT fire the core's variable-update path, so re-query them each frame
+diff --git a/libretro_core_options.h b/libretro_core_options.h
+index 111d712..dbba613 100644
+--- a/libretro_core_options.h
++++ b/libretro_core_options.h
+@@ -1210,6 +1210,20 @@ struct retro_core_option_v2_definition option_defs_us[] = {
+       },
+       "disabled"
+    },
++   {
++      BEETLE_OPT(reforged_models),
++      "Reforged HD Models (Granstream Saga)",
++      NULL,
++      "Draw the models found in 'system/granstream-remaster' in place of the game's own. Needs the Vulkan renderer. The B key switches it during play.",
++      NULL,
++      "pgxp",
++      {
++         { "enabled",  NULL },
++         { "disabled", NULL },
++         { NULL, NULL },
++      },
++      "enabled"
++   },
+    {
+       BEETLE_OPT(pgxp_nclip),
+       "PGXP Primitive Culling",
+diff --git a/mednafen/psx/dma.c b/mednafen/psx/dma.c
+index ca785da..0bdc33d 100644
+--- a/mednafen/psx/dma.c
++++ b/mednafen/psx/dma.c
+@@ -39,6 +39,7 @@
+ #include "../../pgxp/pgxp_main.h"
+ #include "../../pgxp/pgxp_mem.h"
+ #include "../../rhi/rhi_pgxp_depth.h"
++#include "../../remaster/remaster.h"
+ 
+ /* Notes:
+ 
+@@ -681,6 +682,12 @@ static INLINE void RunChannel(int32_t timestamp, int32_t clocks, int ch)
+                }
+                else
+                   header = MASMEM_ReadU32(MainRAM, DMACH[ch].CurAddr & (PSX_RAMMask() & ~3u));
++               if (rm_on && ch == CH_GPU)
++               {
++                  rm_node_tag = 0;
++                  if ((header >> 24) && !(DMACH[ch].CurAddr & 0x800000))
++                     rm_node(MainRAM->data8, PSX_RAMMask(), DMACH[ch].CurAddr, header);
++               }
+                if (track_pgxp_ordering &&
+                    rhi_pgxp_depth_ordering_boundary(&pgxp_empty_ordering_links,
+                          DMACH[ch].CurAddr, header))
+@@ -1343,6 +1350,8 @@ static void DMA_WriteGame(const int32_t timestamp, uint32_t A, uint32_t V)
+             {
+                DMACH[ch].WordCounter = 0;
+                DMACH[ch].ClockCounter = 0;
++               if (ch == CH_GPU)
++                  rm_list_start();
+ 
+                /* A linked list to the GPU: a picture's end for
+                 * Geometry Correction (Internal) */
+diff --git a/mednafen/psx/gpu.c b/mednafen/psx/gpu.c
+index 57ef11d..533d58f 100644
+--- a/mednafen/psx/gpu.c
++++ b/mednafen/psx/gpu.c
+@@ -15,6 +15,7 @@
+  * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+  */
+ 
++#include "../../remaster/remaster.h"
+ #include "gpu_raster.h"
+ 
+ #include "../../beetle_psx_globals.h"
+@@ -1828,6 +1829,7 @@ static INLINE void gpu_run_command(PS_GPU *g, uint32_t cc, bool cont,
+  * start takes none of the GPU's time, as the patch's DMA takes none
+  * (dma.c), so the game's own drawing keeps its time */
+ static uint32_t gpu_fifo_patch;
++typedef char rm_fifo_fits[RM_FIFO_MAX >= FASTFIFO_SIZE ? 1 : -1];
+ static bool gpu_fifo_patch_in;
+ 
+ /* ov: the commands are a picture's, drawn into its overlay (free code
+@@ -1845,6 +1847,7 @@ static INLINE void ProcessFIFO_T(uint32_t in_count, const bool ov)
+    uint32_t CB_local[0x10], InData;
+    uint32_t *CB = CB_local;
+    int32_t patch_time;
++   uint16_t rm_tag;
+    uint32_t *rec = NULL;
+    unsigned i;
+    unsigned command_len;
+@@ -1935,6 +1938,7 @@ static INLINE void ProcessFIFO_T(uint32_t in_count, const bool ov)
+       return;
+ 
+    /* a patch's command (gpu_fifo_patch): the time it takes is given back */
++   rm_tag     = rm_on ? rm_fifo[GPU_BlitterFIFO.read_pos] : 0;
+    patch_time = (gpu_fifo_patch >> GPU_BlitterFIFO.read_pos) & 1u
+       ? GPU.DrawTimeAvail : INT32_MIN;
+ 
+@@ -1958,6 +1962,7 @@ static INLINE void ProcessFIFO_T(uint32_t in_count, const bool ov)
+       for (i = 0; i < command_len; i++)
+       {
+          CB[i] = GPU_BlitterFIFO.data[pos];
++         rm_fifo[pos] = 0;
+          pos   = (pos + 1) & FASTFIFO_SIZE_MASK;
+       }
+       GPU_BlitterFIFO.read_pos  = pos;
+@@ -1967,10 +1972,17 @@ static INLINE void ProcessFIFO_T(uint32_t in_count, const bool ov)
+    if (!read_fifo && !command->ss_cmd)
+       GPU.DrawTimeAvail -= 2;
+ 
++   if (MDFN_UNLIKELY(rm_tag))
++   {
++      if (!read_fifo)
++         rm_draw(rm_tag, GPU.OffsX, GPU.OffsY, GPU.MaskEvalAND != 0, GPU.MaskSetOR != 0);
++      rm_suppress = true;
++   }
+    if (ov)
+       gpu_ov_run_command(&GPU, cc, read_fifo, CB);
+    else
+       gpu_run_command(&GPU, cc, read_fifo, CB);
++   rm_suppress = false;
+    if (MDFN_UNLIKELY(patch_time != INT32_MIN))
+       GPU.DrawTimeAvail = patch_time;
+ 
+@@ -2308,6 +2320,7 @@ static INLINE void GPU_WriteCB(uint32_t InData, uint32_t addr,
+       gpu_fifo_patch |= 1u << GPU_BlitterFIFO.write_pos;
+    else
+       gpu_fifo_patch &= ~(1u << GPU_BlitterFIFO.write_pos);
++   rm_fifo[GPU_BlitterFIFO.write_pos] = rm_word_tag;
+    FastFIFO_Write(&GPU_BlitterFIFO, InData);
+ 
+    if(GPU_BlitterFIFO.in_count && GPU.InCmd != INCMD_FBREAD)
+@@ -2535,7 +2548,9 @@ void GPU_BeginPGXPDepthGroup(void)
+ void GPU_WriteDMA(uint32_t V, uint32_t addr)
+ {
+    GPU.idle_write_seen = true;
++   rm_word_tag = rm_node_tag;
+    GPU_WriteCB(V, addr, false);
++   rm_word_tag = 0;
+ }
+ 
+ /* Of a command that DMA sends, the words short of its last, up to n: none of
+@@ -2594,7 +2609,7 @@ uint32_t GPU_WriteDMAWords(const uint32_t *src, uint32_t n)
+ #else
+    uint32_t left, i, marks = 0;
+ 
+-   if (gpu_fifo_patch_in || PGXP_enabled())
++   if (gpu_fifo_patch_in || PGXP_enabled() || rm_node_tag)
+       return 0;
+    if (GPU.InCmd != INCMD_FBWRITE)
+       return gpu_dma_command_words(src, n);
+@@ -2625,6 +2640,7 @@ uint32_t GPU_WriteDMAWords(const uint32_t *src, uint32_t n)
+       const uint32_t at = (GPU_BlitterFIFO.write_pos + i) & FASTFIFO_SIZE_MASK;
+       GPU_BlitterFIFO.data[at] = src[i];
+       gpu_fifo_patch          &= ~(1u << at);
++      rm_fifo[at]              = 0;
+    }
+    GPU_BlitterFIFO.write_pos = (GPU_BlitterFIFO.write_pos + n) & FASTFIFO_SIZE_MASK;
+    GPU_BlitterFIFO.read_pos  = GPU_BlitterFIFO.write_pos;
+diff --git a/mednafen/psx/gte.c b/mednafen/psx/gte.c
+index e001027..b80d554 100644
+--- a/mednafen/psx/gte.c
++++ b/mednafen/psx/gte.c
+@@ -31,6 +31,7 @@
+ #include "gte.h"
+ #include "psx_mem.h"
+ #include "../../patch_manager/patch_manager.h"
++#include "../../remaster/remaster.h"
+ 
+ extern bool psx_gte_overclock;
+ extern int psx_pgxp_fog;
+@@ -1598,6 +1599,8 @@ static int32_t RTPS(uint32_t instr)
+  int64_t acc[3];
+  DECODE_FIELDS;
+ 
++ if (rm_on)
++  rm_gte(CR, DR, 1);
+  if (ProjectVertices(instr, 1))
+   return(15);
+ 
+@@ -1615,6 +1618,8 @@ static int32_t RTPT(uint32_t instr)
+  int i;
+  DECODE_FIELDS;
+ 
++ if (rm_on)
++  rm_gte(CR, DR, 3);
+  if (ProjectVertices(instr, 3))
+   return(23);
+ 
+diff --git a/remaster/remaster.c b/remaster/remaster.c
+new file mode 100644
+index 0000000..79c9dac
+--- /dev/null
++++ b/remaster/remaster.c
+@@ -0,0 +1,474 @@
++/* Granstream Saga Reforged: live model replacement (prototype).
++ * Copyright (C) 2026 the Granstream Saga Reforged authors. GPL v2 or later.
++ *
++ * The game keeps each polygon's model-space vertices behind its two GPU
++ * packets. Each packet of a drawing list is recognised by a hash of those
++ * vertices, wherever the game put it. Recognised packets still run, so they
++ * take the console's own time, but their pixels are left out. Triangles of
++ * the replacement are drawn between them in depth order, so whatever the game
++ * draws over the original is drawn over the replacement too.
++ *
++ * The matrix is the game's own, noted when the GTE projects those vertices.
++ * The game may already be computing the next picture when a list is drawn, so
++ * the last few are kept and the one that gives the packet's own coordinates
++ * is used. If none does, the original is drawn. */
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <math.h>
++#include <libretro.h>
++#include "remaster.h"
++#include "../rhi/rhi_intf.h"
++#include "../mednafen/psx/gte.h"
++
++extern retro_log_printf_t log_cb;
++
++#define MAX_POLYS 128
++#define MAX_KEYS  1024            /* power of two */
++#define MAX_VERTS 40000
++#define MAX_TRIS  40000
++#define MAX_NODES 128
++#define MATRICES  8
++#define FIT_PIXELS 2.0f
++
++typedef struct { uint32_t hash; uint8_t rgb[4]; } rm_poly;
++typedef struct { float p[3], c[3]; } rm_vert;
++typedef struct { uint32_t v[3]; float bias; } rm_tri;
++typedef struct { uint32_t cr[8]; int32_t ofx, ofy; uint32_t h; } rm_matrix;
++typedef struct { float key; uint32_t tri; } rm_sorted;
++typedef struct
++{
++   uint32_t  count, tris;
++   uint32_t  first[MAX_NODES + 1];
++   uint32_t  addr[MAX_NODES];
++   float     tint[3];
++   float     x[MAX_VERTS], y[MAX_VERTS], z[MAX_VERTS];
++   rm_sorted order[MAX_TRIS];
++} rm_pass;
++
++bool     rm_on;
++bool     rm_suppress;
++uint16_t rm_node_tag;
++uint16_t rm_word_tag;
++uint16_t rm_fifo[RM_FIFO_MAX];
++
++static bool       wanted = true, loaded;
++static rm_poly    polys[MAX_POLYS];
++static uint32_t   n_polys, n_verts, n_tris;
++static uint16_t   poly_at[MAX_KEYS];    /* index + 1 */
++static uint64_t   vert_at[MAX_KEYS];    /* packed vertex + 1 bit */
++static rm_vert   *verts;
++static rm_tri    *tris;
++static rm_pass   *passes;
++static unsigned   pass_now;
++static bool       pass_open;
++static rm_matrix  mats[MATRICES];
++static unsigned   mat_now, mat_count;
++static uint32_t   stat_drawn, stat_missed;
++
++/* by type: vertices, packet words with the tag, the first vertex's word, and
++ * the words from one vertex to the next */
++static const uint8_t type_nv[4]   = { 3, 4, 3, 4 };
++static const uint8_t type_len[4]  = { 5, 6, 7, 9 };
++static const uint8_t type_step[4] = { 1, 1, 2, 2 };
++
++static uint32_t rd32(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); return v; }
++static int16_t  rd16(const uint8_t *p) { int16_t v; memcpy(&v, p, 2); return v; }
++
++static uint32_t hash_verts(const uint8_t *p, unsigned nv)
++{
++   uint32_t h = 2166136261u ^ nv;
++   unsigned i, j;
++   for (i = 0; i < nv; i++)
++      for (j = 0; j < 6; j++)
++         h = (h ^ p[i * 8 + j]) * 16777619u;
++   return h;
++}
++
++static uint64_t pack_vert(uint32_t xy, uint32_t z)
++{
++   return ((uint64_t)(z & 0xFFFF) << 32 | xy) | (uint64_t)1 << 63;
++}
++
++static unsigned vert_slot(uint64_t v)
++{
++   return (unsigned)((v * 0x9E3779B97F4A7C15ull) >> 54) & (MAX_KEYS - 1);
++}
++
++static bool is_vert(uint64_t v)
++{
++   unsigned i = vert_slot(v);
++   while (vert_at[i])
++   {
++      if (vert_at[i] == v)
++         return true;
++      i = (i + 1) & (MAX_KEYS - 1);
++   }
++   return false;
++}
++
++static const rm_poly *find_poly(uint32_t hash)
++{
++   unsigned i = hash & (MAX_KEYS - 1);
++   while (poly_at[i])
++   {
++      if (polys[poly_at[i] - 1].hash == hash)
++         return &polys[poly_at[i] - 1];
++      i = (i + 1) & (MAX_KEYS - 1);
++   }
++   return NULL;
++}
++
++static void update_on(void)
++{
++   rm_on = loaded && wanted;
++   if (!rm_on)
++      rm_node_tag = 0;
++   pass_open = false;
++}
++
++void rm_unload(void)
++{
++   if (loaded && log_cb)
++      log_cb(RETRO_LOG_INFO, "[Reforged] Pictures with the new head: %u, with the original: %u.\n",
++            (unsigned)stat_drawn, (unsigned)stat_missed);
++   free(verts);
++   free(tris);
++   free(passes);
++   verts  = NULL;
++   tris   = NULL;
++   passes = NULL;
++   loaded = false;
++   memset(poly_at, 0, sizeof(poly_at));
++   memset(vert_at, 0, sizeof(vert_at));
++   memset(rm_fifo, 0, sizeof(rm_fifo));
++   mat_count   = 0;
++   rm_suppress = false;
++   update_on();
++}
++
++/* "RMH1", counts of polygons, original vertices, vertices and triangles, then
++ * the four arrays. Little endian. */
++void rm_load(const char *dir)
++{
++   char      path[4300];
++   uint32_t  head[5], i, orig = 0;
++   int16_t   ov[4];
++   FILE     *f;
++   bool      ok;
++
++   rm_unload();
++   snprintf(path, sizeof(path), "%s/granstream-remaster/eon_head.bin", dir);
++   if (!(f = fopen(path, "rb")))
++      return;
++   ok = fread(head, 4, 5, f) == 5 && !memcmp(head, "RMH1", 4)
++      && head[1] && head[1] <= MAX_POLYS && head[2] && head[2] <= MAX_KEYS / 2
++      && head[3] && head[3] <= MAX_VERTS && head[4] && head[4] <= MAX_TRIS;
++   if (ok)
++   {
++      n_polys = head[1];
++      orig    = head[2];
++      n_verts = head[3];
++      n_tris  = head[4];
++      verts   = (rm_vert*)malloc(n_verts * sizeof(*verts));
++      tris    = (rm_tri*)malloc(n_tris * sizeof(*tris));
++      passes  = (rm_pass*)calloc(2, sizeof(*passes));
++      ok = verts && tris && passes
++         && fread(polys, sizeof(*polys), n_polys, f) == n_polys;
++      for (i = 0; ok && i < orig; i++)
++      {
++         if ((ok = fread(ov, 2, 4, f) == 4))
++         {
++            uint64_t v = pack_vert((uint16_t)ov[0] | (uint32_t)(uint16_t)ov[1] << 16,
++                  (uint16_t)ov[2]);
++            unsigned at = vert_slot(v);
++            while (vert_at[at])
++               at = (at + 1) & (MAX_KEYS - 1);
++            vert_at[at] = v;
++         }
++      }
++      ok = ok && fread(verts, sizeof(*verts), n_verts, f) == n_verts
++         && fread(tris, sizeof(*tris), n_tris, f) == n_tris;
++      for (i = 0; ok && i < n_tris; i++)
++         ok = tris[i].v[0] < n_verts && tris[i].v[1] < n_verts && tris[i].v[2] < n_verts;
++   }
++   fclose(f);
++   if (!ok)
++   {
++      rm_unload();
++      if (log_cb)
++         log_cb(RETRO_LOG_WARN, "[Reforged] %s is not a usable model.\n", path);
++      return;
++   }
++   for (i = 0; i < n_polys; i++)
++   {
++      unsigned at = polys[i].hash & (MAX_KEYS - 1);
++      while (poly_at[at])
++         at = (at + 1) & (MAX_KEYS - 1);
++      poly_at[at] = (uint16_t)(i + 1);
++   }
++   loaded = true;
++   stat_drawn = stat_missed = 0;
++   update_on();
++   if (log_cb)
++      log_cb(RETRO_LOG_INFO, "[Reforged] Eon's head: %u triangles for %u polygons.\n",
++            (unsigned)n_tris, (unsigned)n_polys);
++}
++
++void rm_enable(bool on) { wanted = on; update_on(); }
++bool rm_enabled(void)   { return wanted; }
++
++void rm_list_start(void) { pass_open = false; rm_node_tag = 0; }
++
++void rm_gte(const uint32_t *cr, const uint32_t *dr, unsigned count)
++{
++   rm_matrix m;
++   unsigned i;
++   for (i = 0; i < count; i++)
++      if (!is_vert(pack_vert(dr[i * 2], dr[i * 2 + 1])))
++         return;
++   memcpy(m.cr, cr, sizeof(m.cr));
++   m.ofx = (int32_t)cr[24];
++   m.ofy = (int32_t)cr[25];
++   m.h   = cr[26] & 0xFFFF;
++   if (mat_count && !memcmp(&m, &mats[mat_now], sizeof(m)))
++      return;
++   mat_now       = (mat_now + 1) % MATRICES;
++   mats[mat_now] = m;
++   if (mat_count < MATRICES)
++      mat_count++;
++}
++
++/* The float form of a matrix: rows of x, y (in pixels, before the division)
++ * and z */
++static void matrix_floats(const rm_matrix *m, float r[3][4])
++{
++   const float   s      = 1.0f / 4096.0f;
++   const int32_t aspect = GTE_ScreenAspect();
++   const float   h      = (float)m->h;
++   const float   hx     = aspect ? h * (float)aspect / 65536.0f : h;
++   unsigned i;
++   r[0][0] = (int16_t)m->cr[0] * s; r[0][1] = (int16_t)(m->cr[0] >> 16) * s;
++   r[0][2] = (int16_t)m->cr[1] * s; r[1][0] = (int16_t)(m->cr[1] >> 16) * s;
++   r[1][1] = (int16_t)m->cr[2] * s; r[1][2] = (int16_t)(m->cr[2] >> 16) * s;
++   r[2][0] = (int16_t)m->cr[3] * s; r[2][1] = (int16_t)(m->cr[3] >> 16) * s;
++   r[2][2] = (int16_t)m->cr[4] * s;
++   for (i = 0; i < 3; i++)
++      r[i][3] = (float)(int32_t)m->cr[5 + i];
++   for (i = 0; i < 4; i++)
++   {
++      r[0][i] = r[0][i] * hx + r[2][i] * ((float)m->ofx / 65536.0f);
++      r[1][i] = r[1][i] * h  + r[2][i] * ((float)m->ofy / 65536.0f);
++   }
++}
++
++static int sorted_cmp(const void *a, const void *b)
++{
++   const float x = ((const rm_sorted*)a)->key, y = ((const rm_sorted*)b)->key;
++   return x < y ? 1 : x > y ? -1 : 0;
++}
++
++/* The packet at `addr`, if it is one of the model's: its polygon, type and
++ * the address of its model-space vertices */
++static const rm_poly *identify(const uint8_t *ram, uint32_t mask, uint32_t addr,
++      uint32_t header, unsigned *type, uint32_t *src)
++{
++   unsigned t, copy;
++   const uint32_t words = header >> 24;
++   uint8_t cmd;
++   for (t = 0; t < 4; t++)
++      if (words == (uint32_t)type_len[t] - 1)
++         break;
++   if (t == 4 || addr + 160 > mask)
++      return NULL;
++   cmd = ram[addr + 7];
++   if ((cmd & 0xFC) != 0x20 + 8 * t)
++      return NULL;
++   for (copy = 1; copy <= 2; copy++)
++   {
++      const uint32_t       at = addr + copy * type_len[t] * 4;
++      const rm_poly *const p  = find_poly(hash_verts(ram + at, type_nv[t]));
++      if (p)
++      {
++         *type = t;
++         *src  = at;
++         return p;
++      }
++   }
++   return NULL;
++}
++
++static bool open_pass(const uint8_t *ram, uint32_t mask, uint32_t addr, uint32_t header)
++{
++   static float px[MAX_NODES * 4][3], pxy[MAX_NODES * 4][2];
++   static uint32_t node_pt[MAX_NODES + 1];
++   rm_pass *ps = &passes[pass_now ^= 1];
++   float    sum[3] = { 0 }, want[3] = { 0 }, r[3][4], best[3][4], fit = 1e9f;
++   uint32_t n = 0, pts = 0, steps = 0, i, j, k, at;
++
++   while (steps++ < 20000 && n < MAX_NODES)
++   {
++      unsigned t = 0;
++      uint32_t src = 0;
++      const rm_poly *p = identify(ram, mask, addr, header, &t, &src);
++      if (p)
++      {
++         const uint32_t cstep = type_step[t] == 2 ? 8 : 0;
++         node_pt[n]  = pts;
++         ps->addr[n] = addr;
++         for (i = 0; i < type_nv[t]; i++, pts++)
++         {
++            const uint8_t *xy = ram + addr + 8 + i * type_step[t] * 4;
++            for (j = 0; j < 3; j++)
++            {
++               px[pts][j] = rd16(ram + src + i * 8 + j * 2);
++               sum[j]    += ram[addr + 4 + i * cstep + j] / (float)type_nv[t];
++            }
++            pxy[pts][0] = rd16(xy);
++            pxy[pts][1] = rd16(xy + 2);
++         }
++         for (j = 0; j < 3; j++)
++            want[j] += p->rgb[j];
++         n++;
++      }
++      if (header & 0x800000)
++         break;
++      addr   = header & mask & ~3u;
++      header = rd32(ram + addr);
++   }
++   node_pt[n] = pts;
++   ps->count  = n;
++   if (!n)
++      return false;
++
++   for (k = 0; k < mat_count; k++)
++   {
++      float e = 0.0f;
++      matrix_floats(&mats[(mat_now + MATRICES - k) % MATRICES], r);
++      for (i = 0; i < pts; i++)
++      {
++         const float z = r[2][0] * px[i][0] + r[2][1] * px[i][1] + r[2][2] * px[i][2] + r[2][3];
++         const float x = r[0][0] * px[i][0] + r[0][1] * px[i][1] + r[0][2] * px[i][2] + r[0][3];
++         const float y = r[1][0] * px[i][0] + r[1][1] * px[i][1] + r[1][2] * px[i][2] + r[1][3];
++         e += z > 1.0f ? fabsf(x / z - 0.5f - pxy[i][0]) + fabsf(y / z - 0.5f - pxy[i][1]) : 1000.0f;
++      }
++      e /= (float)pts;
++      if (e < fit)
++      {
++         fit = e;
++         memcpy(best, r, sizeof(best));
++      }
++   }
++   if (fit > FIT_PIXELS)
++   {
++      if (!(stat_missed++ % 600) && log_cb)
++         log_cb(RETRO_LOG_INFO, "[Reforged] Original head kept: fit %.1f px, %u matrices, %u polygons.\n",
++               fit, mat_count, (unsigned)n);
++      return false;
++   }
++
++   for (i = 0; i < n_verts; i++)
++   {
++      const float *p = verts[i].p;
++      const float  z = best[2][0] * p[0] + best[2][1] * p[1] + best[2][2] * p[2] + best[2][3];
++      if (z < 16.0f)
++         return false;
++      ps->x[i] = (best[0][0] * p[0] + best[0][1] * p[1] + best[0][2] * p[2] + best[0][3]) / z;
++      ps->y[i] = (best[1][0] * p[0] + best[1][1] * p[1] + best[1][2] * p[2] + best[1][3]) / z;
++      ps->z[i] = z;
++   }
++   for (i = at = 0; i < n_tris; i++)
++   {
++      const uint32_t *v = tris[i].v;
++      const float area = (ps->x[v[1]] - ps->x[v[0]]) * (ps->y[v[2]] - ps->y[v[0]])
++                       - (ps->y[v[1]] - ps->y[v[0]]) * (ps->x[v[2]] - ps->x[v[0]]);
++      /* outward sides are clockwise on a screen whose y goes down */
++      if (area >= 0.0f)
++         continue;
++      ps->order[at].tri   = i;
++      ps->order[at++].key = (ps->z[v[0]] + ps->z[v[1]] + ps->z[v[2]]) / 3.0f - tris[i].bias;
++   }
++   ps->tris = at;
++   qsort(ps->order, at, sizeof(ps->order[0]), sorted_cmp);
++
++   /* Before each packet goes what lies behind it; the rest before the last */
++   for (i = at = 0; i < n; i++)
++   {
++      float z = 0.0f;
++      ps->first[i] = at;
++      for (j = node_pt[i]; j < node_pt[i + 1]; j++)
++         z += best[2][0] * px[j][0] + best[2][1] * px[j][1] + best[2][2] * px[j][2] + best[2][3];
++      z /= (float)(node_pt[i + 1] - node_pt[i]);
++      while (at < ps->tris && ps->order[at].key >= z)
++         at++;
++   }
++   ps->first[n] = ps->tris;
++   for (j = 0; j < 3; j++)
++   {
++      ps->tint[j] = want[j] > 0.0f ? sum[j] / want[j] : 1.0f;
++      if (ps->tint[j] > 2.0f)
++         ps->tint[j] = 2.0f;
++   }
++   if (!(stat_drawn++ % 600) && log_cb)
++      log_cb(RETRO_LOG_INFO, "[Reforged] Head replaced: fit %.2f px, %u polygons, %u triangles, tint %.2f %.2f %.2f.\n",
++            fit, (unsigned)n, (unsigned)ps->tris, ps->tint[0], ps->tint[1], ps->tint[2]);
++   return true;
++}
++
++void rm_node(const uint8_t *ram, uint32_t mask, uint32_t addr, uint32_t header)
++{
++   static bool pass_good;
++   unsigned type;
++   uint32_t src, i;
++   rm_node_tag = 0;
++   addr       &= mask & ~3u;
++   if (!identify(ram, mask, addr, header, &type, &src))
++      return;
++   if (!pass_open)
++   {
++      pass_open = true;
++      pass_good = open_pass(ram, mask, addr, header);
++   }
++   if (!pass_good)
++      return;
++   for (i = 0; i < passes[pass_now].count; i++)
++      if (passes[pass_now].addr[i] == addr)
++      {
++         rm_node_tag = (uint16_t)(1 + pass_now * MAX_NODES + i);
++         return;
++      }
++}
++
++void rm_draw(uint16_t tag, int32_t ox, int32_t oy, bool mask_test, bool set_mask)
++{
++   const rm_pass *ps;
++   uint32_t i, k, node;
++   if (!passes || !tag)
++      return;
++   tag--;
++   ps   = &passes[tag / MAX_NODES];
++   node = tag % MAX_NODES;
++   if (node >= ps->count)
++      return;
++   for (i = ps->first[node]; i < ps->first[node + 1]; i++)
++   {
++      const uint32_t *v = tris[ps->order[i].tri].v;
++      float rgb[9];
++      uint32_t c[3];
++      for (k = 0; k < 9; k++)
++      {
++         rgb[k] = verts[v[k / 3]].c[k % 3] * ps->tint[k % 3];
++         if (rgb[k] > 1.0f)
++            rgb[k] = 1.0f;
++      }
++      for (k = 0; k < 3; k++)
++         c[k] = (uint32_t)(rgb[k * 3] * 255.0f) | (uint32_t)(rgb[k * 3 + 1] * 255.0f) << 8
++            | (uint32_t)(rgb[k * 3 + 2] * 255.0f) << 16;
++      rhi_intf_push_triangle(
++            ps->x[v[0]] + ox, ps->y[v[0]] + oy, ps->z[v[0]],
++            ps->x[v[1]] + ox, ps->y[v[1]] + oy, ps->z[v[1]],
++            ps->x[v[2]] + ox, ps->y[v[2]] + oy, ps->z[v[2]],
++            c[0], c[1], c[2], rgb, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
++            0, 0, 0, 0, 0, 2, false, -1, mask_test, set_mask, false, 0);
++   }
++}
+diff --git a/remaster/remaster.h b/remaster/remaster.h
+new file mode 100644
+index 0000000..b0b69ac
+--- /dev/null
++++ b/remaster/remaster.h
+@@ -0,0 +1,33 @@
++/* Granstream Saga Reforged: live model replacement (prototype).
++ * Copyright (C) 2026 the Granstream Saga Reforged authors. GPL v2 or later. */
++#ifndef REMASTER_H
++#define REMASTER_H
++#include <stdint.h>
++#include <boolean.h>
++
++#define RM_FIFO_MAX 64
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++extern bool     rm_on;                /* a model is loaded and shown */
++extern bool     rm_suppress;          /* the primitive being run is replaced */
++extern uint16_t rm_node_tag;          /* tag for the words of the current list packet */
++extern uint16_t rm_word_tag;          /* tag for the word being written to the FIFO */
++extern uint16_t rm_fifo[RM_FIFO_MAX]; /* tags by FIFO position */
++
++void rm_load(const char *system_dir);
++void rm_unload(void);
++void rm_enable(bool on);
++bool rm_enabled(void);
++void rm_list_start(void);
++/* a linked list packet of `words` words is about to go to the GPU */
++void rm_node(const uint8_t *ram, uint32_t mask, uint32_t addr, uint32_t header);
++/* RTPS (count 1) or RTPT (count 3) is about to run */
++void rm_gte(const uint32_t *cr, const uint32_t *dr, unsigned count);
++/* the replaced packet `tag` is next to be drawn */
++void rm_draw(uint16_t tag, int32_t offs_x, int32_t offs_y, bool mask_test, bool set_mask);
++#ifdef __cplusplus
++}
++#endif
++#endif
+diff --git a/rhi/hdr_aces2.c b/rhi/hdr_aces2.c
+index 502f847..4e5de92 100644
+--- a/rhi/hdr_aces2.c
++++ b/rhi/hdr_aces2.c
+@@ -76,8 +76,8 @@ void ACES2_SetSurround( int mode ) {
+ 
+ static const double J_scale             = 100.0;
+ static const double cam_nl_Y_reference  = 100.0;
+-static const double cam_nl_offset       = 0.2713 * cam_nl_Y_reference;
+-static const double cam_nl_scale        = 4.0 * cam_nl_Y_reference;
++static const double cam_nl_offset       = 0.2713 * 100.0;
++static const double cam_nl_scale        = 4.0 * 100.0;
+ 
+ /* CAM16 primaries, used to build MATRIX_16 */
+ static const double CAM16_PRI[8] = {
+diff --git a/rhi/rhi_intf.c b/rhi/rhi_intf.c
+index 393884b..8c69b54 100644
+--- a/rhi/rhi_intf.c
++++ b/rhi/rhi_intf.c
+@@ -1,3 +1,4 @@
++#include "../remaster/remaster.h"
+ #include "rhi_intf.h"
+ #include "tt_trace.h"
+ #if defined(TEXTURE_DUMPING_ENABLED) /* defined exactly when rhi_tt.c is built */
+@@ -1122,6 +1123,8 @@ void rhi_intf_push_triangle(
+       bool may_be_2d,
+       uint32_t uv_offset)
+ {
++   if (rm_suppress)
++      return;
+    if (slot_part_x != 0.0f || slot_part_y != 0.0f)
+    {
+       p0x += slot_part_x; p0y += slot_part_y;
+@@ -1207,6 +1210,8 @@ void rhi_intf_push_quad(
+     * every backend and the dump see the same value. */
+    const bool quad_dither = dither && !is_sprite;
+ 
++   if (rm_suppress)
++      return;
+    /* The console draws a quad as two triangles, the second over the first.
+     * In one draw the renderers put down all the texels without bit 15
+     * before the others where a quad is blended or the mask bit matters (on

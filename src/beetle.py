@@ -285,7 +285,7 @@ def compile_config(data, system_dir, save_dir, core_opts_path, cheats_dir, p, sh
         f'fps_show = "{"true" if p.get("stats") else "false"}"',
         f'system_directory = "{_ra_path(system_dir)}"',
         f'savefile_directory = "{_ra_path(save_dir)}"',
-        f'savestate_directory = "{_ra_path(data / "beetle" / "states")}"',
+        f'savestate_directory = "{_ra_path(system_dir.parent / "states")}"',
         f'screenshot_directory = "{_ra_path(data / "screenshots")}"',
         f'core_options_path = "{_ra_path(core_opts_path)}"',
         f'cheat_database_path = "{_ra_path(cheats_dir)}"',
@@ -369,9 +369,9 @@ def stage_eon(folder, bdir):
     return core
 
 
-def run(exe, cue, bios, data, p, *, eon_folder=None, seed=None):
+def run(exe, cue, bios, data, p, *, eon_folder=None):
     with launch.locked(data):
-        bdir = data / 'beetle'
+        bdir = data / ('beetle-hd' if eon_folder else 'beetle')
         custom = stage_eon(eon_folder, bdir) if eon_folder else None
         sys_dir = bdir / 'system'
         cheats_dir = bdir / 'no-auto-cheats'
@@ -386,8 +386,6 @@ def run(exe, cue, bios, data, p, *, eon_folder=None, seed=None):
         slot = card(data, cue)
         limit = p.get('backup_limit', 0)
         adopt_sorted_card(slot, limit=limit)
-        if custom and seed and seed.is_file() and not slot.path.exists():
-            cards.atomic(slot.path, cards.read(seed))
         slot.prepare()
         slot.backup(limit=limit, routine=True)
 

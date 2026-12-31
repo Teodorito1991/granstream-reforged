@@ -1,6 +1,6 @@
-# v0.5.0-rc.2 · Phase 2 candidate
+# v0.5.0 · Phase 2
 
-- RC2 adds an optional local HD Eon preview with a verified core and model pair, isolated saves and Vulkan rendering. The installer contains only the integration.
+- Integrated HD Eon into normal Play for compatible private installations. Added a profile switch, separate core state directories and the renderer source patch.
 - Continued from v0.4.0 and kept both current backends. New profiles use Faithful 8× with 4:3 and native clock settings. Remastered and Ultra remain selectable.
 - Added temporary Practice sessions from the active card or backup history. History now previews the saved locations and levels. A second occupied v0.3 card goes into backup history instead of replacing existing progress.
 - Added Story, configurable hold-to-slow, a one-click Original gameplay baseline, and an effective settings report. Existing Standard profiles display as Classic.

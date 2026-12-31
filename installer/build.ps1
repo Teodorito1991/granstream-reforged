@@ -5,7 +5,7 @@ $out = (Resolve-Path $OutDir).Path
 Push-Location "$PSScriptRoot\.."
 try {
 $zip = Join-Path $out 'app.zip'
-$exe = Join-Path $out 'Reforged-Setup-0.5.0-rc.2.exe'
+$exe = Join-Path $out 'Reforged-Setup-0.5.0.exe'
 # Packages what is staged, so stage the release first.
 $tree = git write-tree
 if ($LASTEXITCODE) {throw "Stage the release first"}

@@ -36,7 +36,7 @@ CHOICES = {
     'control_scheme': ['Classic', 'Modern Action'],
 }
 DEFAULT = dict(
-    crisp_sprites=False, focus_speed=100, speed=3, fullscreen=False, stats=False, states=False,
+    hd_eon=True, crisp_sprites=False, focus_speed=100, speed=3, fullscreen=False, stats=False, states=False,
     med_preset='Original', med_shader='none', med_scale=3, med_scanlines=0,
     med_stretch='aspect', med_videoip=0,
     beetle_preset='Faithful', beetle_driver='vulkan', beetle_wide=False,
@@ -165,7 +165,7 @@ def original(p):
     diff.apply_preset(clean, 'Standard')
     beetle_preset(clean, 'Original')
     med_preset(clean, 'Original')
-    clean.update(crisp_sprites=False, fast_boot=False, beetle_rewind=False, turbo_attack=False, states=False,
+    clean.update(hd_eon=False, crisp_sprites=False, fast_boot=False, beetle_rewind=False, turbo_attack=False, states=False,
                  beetle_wide=False, beetle_replace_tex=False, beetle_dump_tex=False,
                  beetle_tex_quality=0, stats=False)
     return clean
@@ -202,23 +202,22 @@ def resolve(p, backend):
             notes.append('Experimental overclock may change game timing.')
         if out['crisp_sprites'] and out['beetle_filter'] != 'nearest':
             notes.append('Experimental sprite filtering exclusion. Sprite textures bypass smoothing.')
+    if out['hd_eon'] and backend == 'beetle' and (HOME / 'eon').is_dir():
+        if out['beetle_driver'] != 'vulkan' or out['beetle_preset'] == 'Original':
+            out['hd_eon'] = False
+            notes.append('HD Eon paused. Use Vulkan and a non-Original preset.')
+        elif out['beetle_dump_tex'] or out['beetle_replace_tex']:
+            out['hd_eon'] = False
+            notes.append('HD Eon paused while using texture tools.')
+        else:
+            out.update(beetle_ssaa=False, beetle_cpu='100%(native)', beetle_gte_oc=False)
+            notes.append('HD Eon active in exploration. B switches heads. Native clock, SSAA off.')
+    else:
+        out['hd_eon'] = False
     if out['focus_speed'] < 100:
         key = 'F7' if backend == 'beetle' else 'the Mednafen slow key'
         notes.append(f"Hold {key} for {out['focus_speed']}% speed.")
     return out, notes
-
-
-def preview_eon(paths, p):
-    if backend_of(paths) != 'beetle':
-        raise ValueError('HD Eon requires Beetle PSX HW.')
-    exe, cue, bios, data = verify(paths)
-    settings, _ = resolve(p, 'beetle')
-    settings.update(beetle_driver='vulkan', beetle_dump_tex=False, beetle_replace_tex=False,
-                    beetle_ssaa=False, beetle_cpu='100%(native)', beetle_gte_oc=False)
-    root = data / 'eon-preview'
-    with launch.locked(data):
-        return beetle.run(exe, cue, bios, root, settings, eon_folder=HOME / 'eon',
-                          seed=beetle.card(data, cue).path)
 
 
 def run(paths, p, rehearsal=None):
@@ -231,6 +230,8 @@ def run(paths, p, rehearsal=None):
         if backend == 'mednafen':
             return mednafen.run(exe, cue, bios, root, settings, cheats_enabled=False,
                                 private_home=root / 'home' if practice else None)
+        if settings['hd_eon']:
+            return beetle.run(exe, cue, bios, root, settings, eon_folder=HOME / 'eon')
         return beetle.run(exe, cue, bios, root, settings)
 
     if rehearsal is None:

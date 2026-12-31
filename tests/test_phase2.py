@@ -127,7 +127,7 @@ class BeetleBackend(unittest.TestCase):
             p = m.fresh()['profiles']['Default']
             p['custom_cheats'] = [dict(name='Cond Balance', code='D0065BCE FFEE+8009A5D4 0010', enabled=True)]
             paths = [str(cue), str(bios), str(exe)]
-            with patch.object(m, 'verify', return_value=(exe, cue, bios, data)), \
+            with patch.object(m, 'HOME', root), patch.object(m, 'verify', return_value=(exe, cue, bios, data)), \
                  patch.object(mednafen, 'BIOS', launch.digest(bios)), \
                  patch.object(beetle.subprocess, 'call', return_value=0) as call:
                 m.run(paths, p)

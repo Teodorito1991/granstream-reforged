@@ -10,7 +10,7 @@ using System.Windows.Forms;
 
 class Setup {
     const string Product = "Granstream Reforged";
-    const string Version = "0.5.0-rc.2";
+    const string Version = "0.5.0";
     static string temp;
     static string buildbot = "https://buildbot.libretro.com";
     static string sevenZip = "https://github.com/ip7z/7zip/releases/download/24.09/7zr.exe";
