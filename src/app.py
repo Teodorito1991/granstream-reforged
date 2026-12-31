@@ -26,7 +26,7 @@ import guide
 INK, BG, PANEL, FIELD = '#07121e', '#0c1a29', '#14273a', '#203951'
 GOLD, WHITE, MUTED = '#f2cb85', '#fff4da', '#afc6d6'
 PAGES = ['Home', 'Graphics', 'Difficulty', 'Controls', 'Saves', 'Profiles', 'Diagnostics']
-VERSION = 'v0.5.0'
+VERSION = 'v0.5.1'
 
 
 def label(parent, text, size=15, color=WHITE, family='Segoe UI'):

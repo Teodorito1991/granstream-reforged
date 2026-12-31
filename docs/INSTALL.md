@@ -2,7 +2,7 @@
 
 ## Fresh installation
 
-Download the unsigned installer from [GitHub Releases](https://github.com/Teodorito1991/granstream-reforged/releases/tag/v0.5.0). Compare the output of `Get-FileHash .\Reforged-Setup-0.5.0.exe -Algorithm SHA256` with SHA256SUMS.txt before running it. Stop if they differ.
+Download the unsigned installer from [GitHub Releases](https://github.com/Teodorito1991/granstream-reforged/releases/tag/v0.5.1). Compare the output of `Get-FileHash .\Reforged-Setup-0.5.1.exe -Algorithm SHA256` with SHA256SUMS.txt before running it. Stop if they differ.
 
 Use a 64-bit Windows 10 or 11 installation with .NET Framework 4.8, Windows tar.exe, a Vulkan or OpenGL driver and internet access to GitHub, files.pythonhosted.org, mednafen.github.io and buildbot.libretro.com. Allow about 2 GB of free space during setup. Setup installs under **%LOCALAPPDATA%\Programs\GranstreamReforged** and creates **Granstream Reforged** in Start. No global PATH edit or administrator install is required. Launch Reforged.cmd from the folder if shortcut creation fails.
 

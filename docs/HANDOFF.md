@@ -1,6 +1,6 @@
 # Handoff · HD Eon in battle
 
-Branch `renderer-battle-support`, based on v0.5.0 (bcd6118). Local only: nothing pushed or published.
+Branch `renderer-battle-support`, based on v0.5.0 (bcd6118). Integrated in v0.5.1. The model and both core binaries stay private.
 
 **Done:** battle head replacement, jaw edge fix, see-through and state-load fallbacks, repeatable builds, launcher support for both cores, 13 new tests. Results and limits are in [Phase 2](PHASE2.md#battle-support).
 

@@ -65,7 +65,7 @@ Omit --battle for a menu sample. Use --aspect 16:9 or --aspect 21:9 for an alter
 
 This local experiment uses a modified Beetle PSX HW build based on b4ec581. It changes Eon's head in exploration, and in battle with the newer core described under [Battle support](#battle-support). The replacement can revert to the original when the camera fit fails. The custom core runs the interpreter and requires Vulkan. Long sessions and other hardware are unverified.
 
-If you already have the December 31 prototype, copy its `mednafen_psx_hw_libretro.dll` and `model/eon_head.bin` side by side into `local/eon/` under the launcher. Keep the standard RetroArch installation intact. Both files must match the SHA-256 values in `src/beetle.py` before the launcher stages either one. No prototype scripts run. The installer and repository omit both files and all test states and captures.
+If you already have the private prototype, copy `battle/mednafen_psx_hw_libretro.dll` and `model/eon_head.bin` side by side into `local/eon/` under the launcher. The older DLL at the prototype root supports exploration only. Keep the standard RetroArch installation intact. Both files must match the SHA-256 values in `src/beetle.py` before the launcher stages either one. No prototype scripts run. The installer and repository omit both files and all test states and captures.
 
 Use **Play** with Beetle and the Faithful preset. With the verified pack, HD Eon defaults on for new and existing profiles. It uses the regular card. Savestates, logs and core settings are separate under `local/SLUS-00597/beetle-hd/`. Press **B** to compare. The HD renderer uses native CPU timing with supersampling off. Original graphics, OpenGL, texture dumping and texture replacement select the standard core. Mednafen stays independent. Incomplete or unrecognized packs stop HD launch. Disable **Graphics → Advanced HD → HD Eon** to resume stock Play.
 
@@ -84,6 +84,7 @@ Results on one PC (RTX 5080), using private states from the game's own demo:
 | Check | Result |
 |---|---|
 | Exploration into battle, 1,500 frames | Battle: 1,164 frames replaced, none original. Exploration: 83 replaced, 1 original after the state load |
+| v0.5.1 launcher with rebuilt core, three private states | 79 HD exploration frames and 357 HD battle frames. One battle frame used the original after loading a state. |
 | Toggling with B in battle | Switched each time |
 | 10 state reloads in battle | One original frame after each |
 | Picture comparison, 8 battle and 6 exploration frames | Changes only around the head |

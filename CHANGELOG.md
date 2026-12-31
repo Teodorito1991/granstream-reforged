@@ -1,4 +1,4 @@
-# Unreleased
+# v0.5.1 - HD battle support
 
 - HD Eon now covers battles with an updated local core and the same model file. The first core still works for exploration.
 - Removed the grey edge beside the HD head's jaw and neck.

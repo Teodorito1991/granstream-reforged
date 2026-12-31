@@ -1,16 +1,16 @@
 # The Granstream Saga · Reforged
 
-**v0.5.0 · Windows x64** · [Phase 2 findings](docs/PHASE2.md) · [Installation](docs/INSTALL.md) · [Changelog](CHANGELOG.md)
+**v0.5.1 · Windows x64** · [Phase 2 findings](docs/PHASE2.md) · [Installation](docs/INSTALL.md) · [Changelog](CHANGELOG.md)
 
 Reforged runs your USA PlayStation disc with Beetle PSX HW or Mednafen. Try a fight from an old save without restoring your card, slow down a difficult moment, and return to the original game settings in one click.
 
-[Download the Windows installer](https://github.com/Teodorito1991/granstream-reforged/releases/download/v0.5.0/Reforged-Setup-0.5.0.exe) · [Checksums](https://github.com/Teodorito1991/granstream-reforged/releases/download/v0.5.0/SHA256SUMS.txt) · [Build from source](CONTRIBUTING.md). The installer is unsigned.
+[Download the Windows installer](https://github.com/Teodorito1991/granstream-reforged/releases/download/v0.5.1/Reforged-Setup-0.5.1.exe) · [Checksums](https://github.com/Teodorito1991/granstream-reforged/releases/download/v0.5.1/SHA256SUMS.txt) · [Build from source](CONTRIBUTING.md). The installer is unsigned.
 
 ![Launcher with original sky illustration, shown in v0.1](docs/launcher.jpg)
 
 ## HD Eon
 
-Normal Play uses the verified local HD pack automatically with Vulkan and the Faithful preset. Press **B** to compare heads. The battle-capable core also replaces the head in fights. The first core covers exploration only. Without the pack the launcher uses stock Beetle. The [renderer source](https://github.com/Teodorito1991/granstream-reforged/tree/v0.5.0/renderer) is public. The game-derived model and private core binary are excluded from downloads. See [setup and test results](docs/PHASE2.md#hd-eon).
+Normal Play uses the verified local HD pack automatically with Vulkan and the Faithful preset. Press **B** to compare heads. The battle-capable core also replaces the head in fights. The first core covers exploration only. Without the pack the launcher uses stock Beetle. The [renderer source](https://github.com/Teodorito1991/granstream-reforged/tree/v0.5.1/renderer) is public. The game-derived model and private core binary are excluded from downloads. See [setup and test results](docs/PHASE2.md#hd-eon).
 
 ## Start playing
 
