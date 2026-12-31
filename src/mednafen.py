@@ -76,7 +76,7 @@ def read_bindings(cfg=None):
         return bindings
     text = cfg.read_text(encoding='utf-8', errors='replace')
     for name in DEFAULT_KEYS:
-        match = re.search(rf'^psx\.input\.port1\.gamepad\.{name}\s+keyboard\s+0x0\s+(\d+)\s*$', text, flags=re.M)
+        match = re.search(rf'^psx\.input\.port1\.gamepad\.{name}\s.*?\bkeyboard\s+0x0\s+(\d+)\b', text, flags=re.M)
         if match:
             bindings[name] = int(match.group(1))
     return bindings
@@ -84,19 +84,22 @@ def read_bindings(cfg=None):
 
 def write_bindings(bindings, cfg=None):
     cfg = Path(cfg) if cfg else config_path()
-    lines = cfg.read_text(encoding='utf-8', errors='replace').splitlines() if cfg.is_file() else []
+    # The file also stores paths, so keep any non-ASCII or undecodable bytes intact.
+    lines = cfg.read_text(encoding='utf-8', errors='surrogateescape').splitlines() if cfg.is_file() else []
     remaining = {k: int(v) for k, v in bindings.items() if k in DEFAULT_KEYS}
     out = []
     for line in lines:
-        m = re.match(r'^psx\.input\.port1\.gamepad\.([a-z0-9]+)\s+', line)
+        m = re.match(r'^psx\.input\.port1\.gamepad\.([a-z0-9]+)(?:\s+(.*))?$', line)
         if m and m.group(1) in remaining:
             name = m.group(1)
-            out.append(f'psx.input.port1.gamepad.{name} keyboard 0x0 {remaining.pop(name)}')
+            # Alternatives are joined by ||. Replace the keyboard one, keep a configured gamepad.
+            others = [b.strip() for b in (m.group(2) or '').split('||') if b.strip() and not b.strip().startswith('keyboard')]
+            out.append(' || '.join([f'psx.input.port1.gamepad.{name} keyboard 0x0 {remaining.pop(name)}', *others]))
         else:
             out.append(line)
     for name, code in remaining.items():
         out.append(f'psx.input.port1.gamepad.{name} keyboard 0x0 {code}')
-    cards.atomic(cfg, ('\n'.join(out) + '\n').encode('ascii'))
+    cards.atomic(cfg, ('\n'.join(out) + '\n').encode('utf-8', errors='surrogateescape'))
 
 
 def selected(paths):
@@ -117,6 +120,26 @@ def verify(paths, data):
 
 def card(data):
     return cards.Card(data, med=True)
+
+
+# Mednafen's stock save-state keys, by command.
+STATE_KEYS = {'save_state': 'keyboard 0x0 62', 'load_state': 'keyboard 0x0 64', 'toggle_state_rewind': 'keyboard 0x0 22+alt'}
+
+
+def state_arguments(cfg, locked_out):
+    """Unbind save-state and rewind keys for crystal-only challenges.
+
+    Mednafen writes command-line settings back to mednafen.cfg, so bindings left blank by an
+    earlier challenge are restored. Bindings the player chose are left alone.
+    """
+    text = cfg.read_text(encoding='utf-8', errors='replace') if cfg.is_file() else ''
+    args = []
+    for name, default in STATE_KEYS.items():
+        if locked_out:
+            args += [f'-command.{name}', '']
+        elif re.search(rf'^command\.{name}[ \t]*$', text, flags=re.M):
+            args += [f'-command.{name}', default]
+    return args
 
 
 def arguments(exe, cue, bios, data, p, cheats_enabled=False):
@@ -140,13 +163,15 @@ def arguments(exe, cue, bios, data, p, cheats_enabled=False):
         '-psx.stretch', stretch,
         '-psx.videoip', videoip,
         '-psx.shader', shader,
-        '-psx.scanlines', str(scanlines),
+        # goat draws its own scanlines. Do not darken the picture twice.
+        '-psx.scanlines', '0' if shader == 'goat' else str(scanlines),
         '-video.fs', str(int(p['fullscreen'])),
         '-ffspeed', speed,
         '-cheats', '1' if cheats_enabled else '0',
     ]
     if shader == 'goat':
         args.extend(['-psx.shader.goat.slen', '1' if scanlines > 0 else '0'])
+    args.extend(state_arguments(config_path(exe), bool(challenges & {'no_states', 'ironman'})))
     args.append(cue)
     return args
 
@@ -155,7 +180,7 @@ def run(exe, cue, bios, data, p, cheats_enabled=False):
     with launch.locked(data):
         slot = card(data)
         slot.prepare()
-        slot.backup(limit=p.get('backup_limit', 0))
+        slot.backup(limit=p.get('backup_limit', 0), routine=True)
         (data / 'screenshots').mkdir(exist_ok=True)
         cfg = exe.parent / 'mednafen.cfg'
         if not cfg.exists():

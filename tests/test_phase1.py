@@ -50,14 +50,9 @@ class DifficultyAndCheats(unittest.TestCase):
         m.check(p)
         self.assertIn('ironman', p['challenges'])
         self.assertFalse(p['states'])
-        self.assertFalse(p['auto'])
         argv = med.arguments(Path('mednafen.exe'), Path('game.cue'), Path('bios.bin'), Path('data').resolve(), dict(p, speed=5))
         ff_idx = argv.index('-ffspeed')
         self.assertEqual(argv[ff_idx + 1], '1')
-        ini = m.compile_ini(dict(p, states=True, auto=True, speed=5), Path('bios.bin'))
-        self.assertIn('FastForwardSpeed = 1', ini)
-        self.assertIn('SaveStateOnExit = false', ini)
-        self.assertNotIn('Keyboard/F2', ini)
 
     def test_gameshark_mednafen_and_retroarch_compile(self):
         entries = [
@@ -69,17 +64,18 @@ class DifficultyAndCheats(unittest.TestCase):
             root = Path(d)
             cht = root / 'cheats' / 'psx.cht'
             cht.parent.mkdir(parents=True)
-            cht.write_text('R A 2 L 0 80010000 100 User Custom\n', encoding='utf-8')
+            mine = f'[{diff.MED_DISC_MD5}]\nR A 2 L 0 00010000 0100 User Custom\n\n'
+            cht.write_text(mine, encoding='utf-8')
             enabled = diff.sync_mednafen_cheats(root, entries)
             self.assertTrue(enabled)
             content = cht.read_text(encoding='utf-8')
             self.assertIn('User Custom', content)
-            self.assertIn('R A 2 L 0 8009a5d4 10 [Reforged] Half Defense (1)', content)
-            self.assertIn('R A 1 L 0 8009a5d6 5 [Reforged] Half Defense (2)', content)
+            self.assertIn('R A 2 L 0 0009a5d4 0010 [Reforged] Half Defense (1)', content)
+            self.assertIn('R A 1 L 0 0009a5d6 05 [Reforged] Half Defense (2)', content)
             self.assertNotIn('Disabled Code', content)
             # Clearing removes only Reforged lines
-            self.assertFalse(diff.sync_mednafen_cheats(root, []))
-            self.assertEqual(cht.read_text(encoding='utf-8').strip(), 'R A 2 L 0 80010000 100 User Custom')
+            self.assertTrue(diff.sync_mednafen_cheats(root, []))  # the player's own code stays active
+            self.assertEqual(cht.read_text(encoding='utf-8'), mine)
 
         ra = diff.compile_retroarch_cht(entries)
         self.assertIn('cheats = 1', ra)

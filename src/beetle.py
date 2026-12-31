@@ -9,16 +9,37 @@ import difficulty as diff
 
 CORE_NAME = 'mednafen_psx_hw_libretro.dll'
 PROGRAM = launch.ROOT / 'retroarch' / 'retroarch.exe'
+# RetroArch names per-core folders after the core's library name.
+CORE_LABEL = 'Beetle PSX HW'
+# Slang shaders need vulkan or glcore. RetroArch's legacy "gl" driver only accepts GLSL.
+VIDEO_DRIVERS = {'vulkan': ('vulkan', 'hardware_vk'), 'gl': ('glcore', 'hardware_gl')}
+# enum aspect_ratio in RetroArch 1.20.0 (gfx/video_defines.h). 22 is "core provided".
+ASPECT_INDEX = {'4:3': '0', '16:9': '1', '21:9': '4'}
+
+# Every RetroArch hotkey. Stock keys overlap the pad (K pauses, E is slow motion, H resets), and
+# RetroArch does not suppress them, so all are cleared and only the documented ones are set again.
+HOTKEYS = '''
+    enable_hotkey menu_toggle exit_emulator close_content reset toggle_fast_forward hold_fast_forward
+    toggle_slowmotion hold_slowmotion rewind pause_toggle frame_advance audio_mute volume_up volume_down
+    load_state save_state state_slot_increase state_slot_decrease play_replay record_replay halt_replay
+    replay_slot_increase replay_slot_decrease disk_eject_toggle disk_next disk_prev shader_toggle
+    shader_next shader_prev cheat_toggle cheat_index_plus cheat_index_minus screenshot recording_toggle
+    streaming_toggle grab_mouse_toggle game_focus_toggle toggle_fullscreen desktop_menu_toggle
+    toggle_vrr_runloop runahead_toggle preempt_toggle fps_toggle toggle_statistics ai_service
+    netplay_ping_toggle netplay_host_toggle netplay_game_watch netplay_player_chat
+    netplay_fade_chat_toggle overlay_next osk_toggle send_debug_info
+'''.split()
 
 SLANG_SHADERS = {
-    'none': None,
-    'reforged-cinematic': 'BUILTIN:reforged-cinematic.slangp',
-    'sharpen': 'sharpen/adaptive-sharpen.slangp',
-    'crt-geom': 'crt/crt-geom.slangp',
-    'crt-lottes': 'crt/crt-lottes.slangp',
-    'scalefx': 'scalefx/scalefx.slangp',
+    'none': (),
+    'reforged-cinematic': ('BUILTIN:reforged-cinematic.slangp',),
+    'sharpen': ('sharpen/adaptive-sharpen.slangp',),
+    'crt-geom': ('crt/crt-geom.slangp',),
+    'crt-lottes': ('crt/crt-lottes.slangp',),
+    'scalefx': ('edge-smoothing/scalefx/scalefx.slangp', 'scalefx/scalefx.slangp'),
 }
 
+# Supersampling resolves the picture back down to native resolution, so HD presets keep it off.
 BEETLE_PRESETS = {
     'Original': dict(
         beetle_scale='1x(native)', beetle_filter='nearest', beetle_dither='1x(native)',
@@ -36,13 +57,13 @@ BEETLE_PRESETS = {
         beetle_scale='8x', beetle_filter='JINC2', beetle_dither='disabled',
         beetle_msaa='4x', beetle_pgxp='memory + CPU', beetle_pgxp_tex=True, beetle_pgxp_vertex=True,
         beetle_aspect='16:9', beetle_cpu='120%', beetle_depth='32bpp',
-        beetle_ssaa=True, beetle_gte_oc=True, beetle_cd_precache=True, beetle_shader='reforged-cinematic',
+        beetle_ssaa=False, beetle_gte_oc=True, beetle_cd_precache=True, beetle_shader='reforged-cinematic',
     ),
     'Ultra 4K': dict(
         beetle_scale='16x', beetle_filter='JINC2', beetle_dither='disabled',
         beetle_msaa='4x', beetle_pgxp='memory + CPU', beetle_pgxp_tex=True, beetle_pgxp_vertex=True,
         beetle_aspect='16:9', beetle_cpu='150%', beetle_depth='32bpp',
-        beetle_ssaa=True, beetle_gte_oc=True, beetle_cd_precache=True, beetle_shader='reforged-cinematic',
+        beetle_ssaa=False, beetle_gte_oc=True, beetle_cd_precache=True, beetle_shader='reforged-cinematic',
     ),
     'CRT': dict(
         beetle_scale='2x', beetle_filter='nearest', beetle_dither='1x(native)',
@@ -62,14 +83,14 @@ def core_path(exe):
 
 
 def shader_path(exe, shader_key):
-    rel = SLANG_SHADERS.get(shader_key)
-    if not rel:
-        return None
-    if rel.startswith('BUILTIN:'):
-        candidate = launch.ROOT / 'shaders' / rel.split(':', 1)[1]
-        return candidate if candidate.is_file() else None
-    candidate = Path(exe).parent / 'shaders' / 'shaders_slang' / rel
-    return candidate if candidate.is_file() else None
+    for rel in SLANG_SHADERS.get(shader_key, ()):
+        if rel.startswith('BUILTIN:'):
+            candidate = launch.ROOT / 'shaders' / rel.split(':', 1)[1]
+        else:
+            candidate = Path(exe).parent / 'shaders' / 'shaders_slang' / rel
+        if candidate.is_file():
+            return candidate
+    return None
 
 
 def textures_dir(cue):
@@ -80,6 +101,28 @@ def textures_dir(cue):
 def card(data, cue=None):
     name = (Path(cue).stem + '.srm') if cue else 'Granstream.srm'
     return cards.Card(data, backend='beetle', filename=name)
+
+
+def adopt_sorted_card(slot, limit=0):
+    """Bring back progress that v0.3.0 sessions saved in a per-core subfolder.
+
+    RetroArch sorted saves into beetlecards/Beetle PSX HW/ while the launcher displayed, backed up
+    and imported a different, blank card one level up.
+    """
+    stray = slot.path.parent / CORE_LABEL / slot.path.name
+    if not stray.is_file():
+        return False
+    try:
+        raw = cards.read(stray)
+        useful = cards.count(raw) > 0
+    except ValueError:
+        return False
+    if useful:
+        if slot.path.exists():
+            slot.preserve(limit=limit)
+        cards.atomic(slot.path, raw)
+    stray.replace(stray.with_name(f'{stray.name}.{time.time_ns()}.adopted'))
+    return useful
 
 
 def verify(paths, data):
@@ -98,8 +141,7 @@ def verify(paths, data):
 
 
 def compile_core_options(p):
-    driver = p.get('beetle_driver', 'vulkan')
-    renderer = 'hardware_vk' if driver == 'vulkan' else 'hardware_gl'
+    renderer = VIDEO_DRIVERS[p.get('beetle_driver', 'vulkan')][1]
     pgxp = p.get('beetle_pgxp', 'memory only')
     pgxp_on = pgxp != 'disabled'
     pgxp_tex = 'enabled' if (pgxp_on and p.get('beetle_pgxp_tex', True)) else 'disabled'
@@ -123,17 +165,24 @@ def compile_core_options(p):
         'beetle_psx_hw_pgxp_mode': pgxp,
         'beetle_psx_hw_pgxp_texture': pgxp_tex,
         'beetle_psx_hw_pgxp_vertex': pgxp_vtx,
+        'beetle_psx_hw_widescreen_hint': f'enabled ({wide_ratio})' if wide == 'enabled' else 'disabled',
+        # Core builds before the option was renamed. RetroArch drops keys a core does not define.
         'beetle_psx_hw_widescreen_hack': wide,
         'beetle_psx_hw_widescreen_hack_aspect_ratio': wide_ratio,
-        'beetle_psx_hw_cpu_freq_scale': p.get('beetle_cpu', '100%(native)'),
+        'beetle_psx_hw_cpu_freq_scale': p.get('beetle_cpu', '100%(native)').removesuffix('(native)'),
         'beetle_psx_hw_gte_overclock': 'enabled' if p.get('beetle_gte_oc', True) else 'disabled',
         'beetle_psx_hw_cd_access_method': 'precache' if p.get('beetle_cd_precache', True) else 'sync',
         'beetle_psx_hw_skip_bios': skip_bios,
         'beetle_psx_hw_track_textures': 'enabled' if track_tex else 'disabled',
         'beetle_psx_hw_replace_textures': 'enabled' if replace_tex else 'disabled',
         'beetle_psx_hw_dump_textures': 'enabled' if dump_tex else 'disabled',
+        # HD Texture Studio reads and writes the classic per-upload folders next to the CUE.
+        'beetle_psx_hw_texture_directory': 'content',
+        'beetle_psx_hw_hd_dump_mode': 'upload_rect',
+        'beetle_psx_hw_hd_replacement_mode': 'upload_rect',
         'beetle_psx_hw_analog_toggle': 'enabled',
         'beetle_psx_hw_shared_memory_cards': 'disabled',
+        'beetle_psx_hw_use_mednafen_memcard0_method': 'libretro',
     }
     return '\n'.join(f'{k} = "{v}"' for k, v in opts.items()) + '\n'
 
@@ -142,17 +191,27 @@ def _ra_path(path):
     return str(path).replace('\\', '/')
 
 
-def compile_config(data, system_dir, save_dir, core_opts_path, cheat_path, p, shader_file=None):
+def compile_config(data, system_dir, save_dir, core_opts_path, cheats_dir, p, shader_file=None):
     challenges = set(p.get('challenges', []))
     no_ff = 'no_ff' in challenges or 'ironman' in challenges
     no_states = 'no_states' in challenges or 'ironman' in challenges
     speed = 1.0 if no_ff else float(p.get('speed', 3))
-    driver = p.get('beetle_driver', 'vulkan')
+    driver = VIDEO_DRIVERS[p.get('beetle_driver', 'vulkan')][0]
     aspect = p.get('beetle_aspect', '16:9' if p.get('beetle_wide', False) else '4:3')
-    aspect_idx = {'4:3': '0', '16:9': '1', '21:9': '22'}.get(aspect, '0')
+    aspect_idx = ASPECT_INDEX.get(aspect, '0')
+    states_on = bool(p.get('states')) and not no_states
+    hotkeys = dict.fromkeys(HOTKEYS, 'nul')
+    hotkeys.update(menu_toggle='f1', exit_emulator='f12', screenshot='f10', toggle_fullscreen='f11', pause_toggle='f5')
+    if not no_ff:
+        hotkeys.update(toggle_fast_forward='f6', hold_fast_forward='tilde')
     analog_dpad = '1' if p.get('analog_dpad', True) else '0'
     rewind_on = bool(p.get('beetle_rewind', False)) and not no_states
     turbo_on = bool(p.get('turbo_attack', False))
+    if rewind_on:
+        hotkeys['rewind'] = 'r'
+    if states_on:
+        # F1 stays with the quick menu.
+        hotkeys.update(save_state='f2', load_state='f4')
     modern = p.get('control_scheme', 'Classic') == 'Modern Action'
     if modern:
         pad_lines = [
@@ -199,10 +258,27 @@ def compile_config(data, system_dir, save_dir, core_opts_path, cheat_path, p, sh
         f'savestate_directory = "{_ra_path(data / "beetle" / "states")}"',
         f'screenshot_directory = "{_ra_path(data / "screenshots")}"',
         f'core_options_path = "{_ra_path(core_opts_path)}"',
-        f'cheat_database_path = "{_ra_path(cheat_path.parent)}"',
-        f'log_dir = "{_ra_path(data / "beetle" / "logs")}"',
-        'log_to_file = "true"',
-        'log_to_file_timestamp = "false"',
+        f'cheat_database_path = "{_ra_path(cheats_dir)}"',
+        # Without this RetroArch reads <config>/Beetle PSX HW/*.opt instead of the file above,
+        # so only the first launch would ever apply Graphics changes.
+        'global_core_options = "true"',
+        'game_specific_options = "false"',
+        'auto_overrides_enable = "false"',
+        'auto_remaps_enable = "false"',
+        'auto_shaders_enable = "false"',
+        # Keep the card exactly where the launcher backs it up.
+        'sort_savefiles_enable = "false"',
+        'sort_savefiles_by_content_enable = "false"',
+        'savefiles_in_content_dir = "false"',
+        'savestates_in_content_dir = "false"',
+        'screenshots_in_content_dir = "false"',
+        'sort_screenshots_by_content_enable = "false"',
+        # Write memory-card changes during play, not only on a clean exit.
+        'autosave_interval = "10"',
+        'history_list_enable = "false"',
+        'content_runtime_log = "false"',
+        'quit_press_twice = "false"',
+        f'quick_menu_show_save_load_state = "{"false" if no_states else "true"}"',
         'frontend_log_level = "1"',
         'libretro_log_level = "1"',
         f'fastforward_ratio = "{speed:.1f}"',
@@ -212,28 +288,25 @@ def compile_config(data, system_dir, save_dir, core_opts_path, cheat_path, p, sh
         f'rewind_enable = "{"true" if rewind_on else "false"}"',
         'rewind_granularity = "2"',
         'rewind_buffer_size = "40"',
-        f'input_rewind = "{"r" if rewind_on else "nul"}"',
         f'input_player1_turbo = "{"t" if turbo_on else "nul"}"',
+        # Mode 3: holding the turbo key repeats the default button (B, the PlayStation Cross).
+        'input_turbo_mode = "3"',
         'input_turbo_default_button = "0"',
         'input_turbo_period = "6"',
-        'input_turbo_duty_cycle = "3"',
+        'input_duty_cycle = "3"',
         f'input_player1_analog_dpad_mode = "{analog_dpad}"',
         *pad_lines,
-        'input_exit_emulator = "f12"',
-        'input_screenshot = "f10"',
-        'input_toggle_fullscreen = "f11"',
-        'input_pause_toggle = "f5"',
-        f'input_toggle_fast_forward = "{"nul" if no_ff else "f6"}"',
-        f'input_hold_fast_forward = "{"nul" if no_ff else "tilde"}"',
-        f'input_save_state = "{"nul" if (no_states or not p.get("states")) else "f2"}"',
-        f'input_load_state = "{"nul" if (no_states or not p.get("states")) else "f1"}"',
+        *(f'input_{name} = "{key}"' for name, key in hotkeys.items()),
         'config_save_on_exit = "false"',
     ]
     return '\n'.join(lines) + '\n'
 
 
-def arguments(exe, cue, cfg_path, p, shader_file=None):
+def arguments(exe, cue, cfg_path, p, shader_file=None, log_file=None):
     args = [exe, '-L', core_path(exe), '--config', cfg_path]
+    if log_file:
+        # --log-file alone is not enough: nothing is recorded unless verbosity is on.
+        args.extend(['--verbose', '--log-file', log_file])
     if shader_file:
         args.extend(['--set-shader', shader_file])
     if p.get('fullscreen'):
@@ -246,9 +319,11 @@ def run(exe, cue, bios, data, p):
     with launch.locked(data):
         bdir = data / 'beetle'
         sys_dir = bdir / 'system'
+        # RetroArch loads <cheat_database_path>/<core name>/<content name>.cht on boot.
         cheats_dir = bdir / 'cheats'
+        core_cheats = cheats_dir / CORE_LABEL
         logs_dir = bdir / 'logs'
-        for d in (sys_dir, cheats_dir, logs_dir, bdir / 'states', data / 'screenshots'):
+        for d in (sys_dir, core_cheats, logs_dir, bdir / 'states', data / 'screenshots'):
             d.mkdir(parents=True, exist_ok=True)
         # Stage verified US BIOS under the exact filename Beetle PSX HW expects
         target_bios = sys_dir / 'scph5501.bin'
@@ -256,13 +331,16 @@ def run(exe, cue, bios, data, p):
             cards.atomic(target_bios, bios.read_bytes())
 
         slot = card(data, cue)
+        limit = p.get('backup_limit', 0)
+        adopt_sorted_card(slot, limit=limit)
         slot.prepare()
-        slot.backup(limit=p.get('backup_limit', 0))
+        slot.backup(limit=limit, routine=True)
 
         core_opts = bdir / 'retroarch-core-options.cfg'
         cards.atomic(core_opts, compile_core_options(p).encode('utf-8'))
 
-        cht_file = cheats_dir / (cue.stem + '.cht')
+        (cheats_dir / (cue.stem + '.cht')).unlink(missing_ok=True)  # v0.3.0 location, never read
+        cht_file = core_cheats / (cue.stem + '.cht')
         active = diff.effective_cheats(p)
         if active:
             cards.atomic(cht_file, diff.compile_retroarch_cht(active).encode('utf-8'))
@@ -271,10 +349,10 @@ def run(exe, cue, bios, data, p):
 
         shader_file = shader_path(exe, p.get('beetle_shader', 'none'))
         cfg_path = bdir / 'retroarch.cfg'
-        cards.atomic(cfg_path, compile_config(data, sys_dir, slot.path.parent, core_opts, cht_file, p, shader_file).encode('utf-8'))
+        cards.atomic(cfg_path, compile_config(data, sys_dir, slot.path.parent, core_opts, cheats_dir, p, shader_file).encode('utf-8'))
 
         start = time.monotonic()
-        result = subprocess.call(arguments(exe, cue, cfg_path, p, shader_file), cwd=exe.parent)
+        result = subprocess.call(arguments(exe, cue, cfg_path, p, shader_file, logs_dir / 'retroarch.log'), cwd=exe.parent)
         if result:
             raise ValueError('RetroArch / Beetle PSX HW exited with an error. See Diagnostics.')
         cards.read(slot.path)

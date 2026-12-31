@@ -1,3 +1,36 @@
+# v0.4.0 · Audit fixes and DuckStation removal
+
+**Beetle PSX HW**
+
+- Cheats now load. The file is written to the per-core folder RetroArch reads.
+- Graphics changes apply on every launch. RetroArch was reading its own per-core options after the first one.
+- Saves go to the card the launcher shows and backs up. Cards that v0.3.0 left in a subfolder are recovered automatically.
+- Fixed 21:9, the core's widescreen option, the OpenGL driver with Slang shaders, turbo, and the 100% CPU setting.
+- Turned Supersampling off in Remastered and Ultra 4K. It reduces the picture to the original PS1 resolution.
+- Save states moved to **F2** (save) and **F4** (load). F1 opens the menu. RetroArch's other default hotkeys no longer clash with game keys.
+- Diagnostics shows the RetroArch log.
+
+**Mednafen**
+
+- Cheats now load. psx.cht has the disc header and condition lines Mednafen requires. Your own codes and other games are kept.
+- Veteran, Nightmare and Ironman also lock Mednafen's save-state and rewind keys.
+- Editing the keyboard keeps a configured gamepad.
+
+**Difficulty, saves and textures**
+
+- Stat caps and low-HP/MP modifiers only lower a value. They previously refilled it every frame.
+- A named difficulty preset also switches off stat caps and personal codes.
+- Backups are separate per backend, never collide, and skip unchanged cards. A damaged card is set aside so a backup can be restored.
+- Importing a slot never overwrites another save, and a second copy gets its own name so the game can load it.
+- HD Texture Studio builds in the background with progress and Cancel. It keeps hand-made textures and semi-transparency, and no longer leaves dark edges.
+
+**Launcher and installer**
+
+- Dialogs stay open after a change. Long lists scroll by wheel, scrollbar and keyboard. Esc closes a dialog.
+- Restore defaults keeps guide progress, codes (switched off) and backup retention.
+- Removed the DuckStation backend. See [how to bring your saves](docs/DUCKSTATION.md).
+- Setup verifies RetroArch by SHA-256 and the core by the publisher's index, works where Windows tar.exe cannot open .7z files, retries downloads and cleans up after errors.
+
 # v0.3.0 · Open-source HD graphics, Difficulty modes, HD Texture Studio and QoL overhaul
 
 - Added **Beetle PSX HW (RetroArch GPL core)** backend for DuckStation-free HD 3D rendering: Vulkan/OpenGL drivers, `1×`–`16×` internal resolution (**Ultra 4K** preset), `32bpp` True Color, Supersampling (SSAA), PGXP geometry/texture/vertex-culling correction, MSAA, texture filtering (`nearest`, `bilinear`, `3-point`, `SABR`, `xBR`, `JINC2`), dithering control, `16:9` & `21:9` widescreen, CPU overclocking (`100%`–`200%`), GTE overclock, CD Precache (RAM), skip-BIOS fast boot, and full GameShark `.cht` cheat support.

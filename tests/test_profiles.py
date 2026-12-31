@@ -8,7 +8,6 @@ from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
 import app
 import profiles as m
-import launch
 import cards
 from test_cards import fixture
 
@@ -36,52 +35,14 @@ class Profiles(unittest.TestCase):
                 self.assertFalse(cards.Card(data).path.exists())
                 self.assertIn('gamepad.start keyboard 0x0 40',(data/'mednafen.cfg').read_text())
 
-    def test_graphics(self):
-        p=m.fresh()['profiles']['Default']
-        for name,(scale,flt,color,flags) in m.PRESETS.items():
-            m.preset(p,name)
-            ini=m.compile_ini(p,Path('bios.bin'))
-            for v in [f'ResolutionScale = {scale}',f'TextureFilter = {flt}',f'DitheringMode = {color}']:
-                self.assertIn(v,ini)
-            self.assertEqual('PGXPEnable = true' in ini,name!='Original')
-        p['features']=['sharpen','wide']
-        ini=m.compile_ini(p,Path('bios.bin'))
-        for key in ['simple-sharpen','AspectRatio = 16:9','Force4_3For24Bit = true']:
-            self.assertIn(key,ini)
-        m.preset(p,'Original')
-        self.assertNotIn('PostProcessing',m.compile_ini(p,Path('bios.bin')))
-
     def test_reject(self):
-        for features in [['perspective'],['wide','native'],['unknown'],[{}]]:
+        for bad in [dict(speed=9),dict(beetle_scale='3x'),dict(states='yes'),dict(extra=1)]:
             with self.assertRaises(ValueError):
-                m.check(dict(m.DEFAULT,features=features))
-        with patch.dict(m.MANIFEST,serial='SLES'),self.assertRaises(ValueError):
-            m.check(m.DEFAULT)
+                m.check(dict(m.DEFAULT,**bad))
         with self.assertRaises((ValueError,OSError)):
             m.verify(['missing.cue','',''])
-
-    def test_input(self):
-        for i,pad in enumerate(m.CHOICES['pad']):
-            p=dict(m.DEFAULT,pad=pad,states=True,mouse=False,speed=5)
-            ini=m.compile_ini(p,Path('a.bin'))
-            self.assertIn('Keyboard/Enter',ini)
-            self.assertIn('Keyboard/F2',ini)
-            self.assertIn('FastForwardSpeed = 5',ini)
-            self.assertNotIn('Macro',ini)
-            self.assertEqual('SDL-' in ini,i<2)
-            if i<2:
-                self.assertIn(f'SDL-{i}/Start',ini)
-
-    def test_patch_guard(self):
-        with tempfile.TemporaryDirectory() as d:
-            root=Path(d).resolve()
-            with self.assertRaisesRegex(ValueError,'patch'):
-                launch.play(None,None,root,'',False,wide=True)
-            file=root/'gamesettings/SLUS-00597.ini'
-            cards.atomic(file,b'custom')
-            with self.assertRaisesRegex(ValueError,'override'):
-                launch.play(None,None,root,'',False)
-            self.assertEqual(file.read_bytes(),b'custom')
+        with self.assertRaisesRegex(ValueError,'retroarch.exe'):
+            m.verify(['game.cue','bios.bin','duckstation-qt-x64-ReleaseLTCG.exe'])
 
 
 class Desktop(unittest.TestCase):
@@ -120,7 +81,7 @@ class Desktop(unittest.TestCase):
             self.wait()
         self.assertEqual(m.load()['paths'],['c','b','e'])
         with patch.object(m,'run',return_value=125):
-            a.start(False)
+            a.start()
             self.wait()
         self.assertEqual(m.load()['seconds'],125)
         self.assertEqual(m.load()['recent'],['Default'])
@@ -151,15 +112,12 @@ class Desktop(unittest.TestCase):
     def test_edit(self):
         a=self.a
         a.show('Graphics')
-        a.change('preset','Enhanced')
-        a.change('geometry',False)
-        self.assertEqual(m.load()['profiles']['Default']['features'],[])
+        a.change('beetle_scale','2x')
+        self.assertEqual(m.load()['profiles']['Default']['beetle_scale'],'2x')
+        self.assertEqual(a.profile['beetle_preset'],'Custom')
         a.rollback()
-        self.assertIn('perspective',a.profile['features'])
-        a.change('scale',2)
-        a.change('sharpen',True)
-        a.change('sharpen',False)
-        a.change('inputs',True)
+        self.assertEqual(a.profile['beetle_scale'],'8x')
+        a.change('beetle_preset','Enhanced')
         a.change('speed',5)
         self.assertEqual(m.load()['profiles']['Default']['speed'],5)
         a.defaults()
@@ -195,14 +153,9 @@ class Desktop(unittest.TestCase):
         target=self.root/'export.mcd'
         with patch.object(app.files,'asksaveasfilename',return_value=target):
             a.manage('export')
-        state=m.DATA/'savestates/SLUS-00597_resume.sav'
-        cards.atomic(state,b'test')
-        cards.atomic(m.DATA/'resume.info',str(state.stat().st_mtime_ns).encode())
-        self.assertTrue(m.resumable(a.profile))
-        self.assertFalse(m.resumable(dict(a.profile,features=['wide'])))
+            a.manage('export')  # the dialog already confirmed replacing the file
         with patch.object(app.files,'askopenfilename',return_value=target),patch.object(app.msg,'askyesno',return_value=True):
             a.manage('restore')
-        self.assertFalse(m.resumable(a.profile))
         self.assertEqual(a.saves_found(),1)
         with patch.object(app.os,'startfile') as start:
             a.folder('screenshots')

@@ -1,8 +1,8 @@
 # The Granstream Saga · Reforged
 
-A 100% open-source Windows x64 launcher for your original USA PlayStation disc (`SLUS-00597`). Out of the box, Reforged installs **Beetle PSX HW (RetroArch GPL)** configured for **8× HD, 16:9 widescreen, 32-bit true color, PGXP, `reforged-cinematic` Slang shader, instant CD precache, and HD Texture Studio** — plus **Mednafen** for authentic 4:3 CRT retro play. **Zero DuckStation required.**
+A 100% open-source Windows x64 launcher for your original USA PlayStation disc (`SLUS-00597`). Out of the box, Reforged installs **Beetle PSX HW (RetroArch GPL)** configured for **8× HD, 16:9 widescreen, 32-bit true color, PGXP, `reforged-cinematic` Slang shader, instant CD precache, and HD Texture Studio** — plus **Mednafen** for authentic 4:3 CRT retro play.
 
-**[Download the Windows installer · v0.3.0](https://github.com/Teodorito1991/granstream-reforged/releases/download/v0.3.0/Reforged-Setup-0.3.0.exe)** · [Release notes and checksum](https://github.com/Teodorito1991/granstream-reforged/releases/tag/v0.3.0) · [Installation guide](https://github.com/Teodorito1991/granstream-reforged/blob/main/docs/INSTALL.md)
+**[Download the Windows installer · v0.4.0](https://github.com/Teodorito1991/granstream-reforged/releases/download/v0.4.0/Reforged-Setup-0.4.0.exe)** · [Release notes and checksum](https://github.com/Teodorito1991/granstream-reforged/releases/tag/v0.4.0) · [Installation guide](https://github.com/Teodorito1991/granstream-reforged/blob/main/docs/INSTALL.md)
 
 ![Launcher with original sky illustration, shown in v0.1](docs/launcher.jpg)
 
@@ -28,6 +28,20 @@ No game, firmware, game artwork, patch payloads or save files are provided. This
 
 Use **Diagnostics → Change paths** to switch backends. **Each backend has its own memory card.** Use **Saves → Manage slots…** to copy individual saves between cards, or export/import a full `.mcd`.
 
+### Beetle PSX HW keys
+
+| Action | Key |
+|---|---|
+| Move / Start / Select | Arrow keys / Enter / Backspace |
+| Cross / Circle / Square / Triangle | K / L / J / I |
+| Shoulder buttons | Q / E and 1 / 3 |
+| Rewind / Turbo Cross (when enabled) | Hold R / hold T |
+| Save / load state (when enabled) | F2 / F4 |
+| RetroArch menu / pause / fast-forward | F1 / F5 / F6 or hold grave accent |
+| Screenshot / fullscreen / exit | F10 / F11 / F12 |
+
+**Modern Action** moves with WASD and uses J / K / U / I, Shift / Space and Q / E. Gamepads configure themselves.
+
 ### Mednafen keys
 
 | Action | Key |
@@ -43,8 +57,8 @@ Use **Diagnostics → Change paths** to switch backends. **Each backend has its 
 ## Documentation
 
 - [Installation, troubleshooting, updates and removal](docs/INSTALL.md)
-- [DuckStation settings](docs/DUCKSTATION.md) and [gameplay test report](docs/COMPATIBILITY.md)
+- [Moving from the retired DuckStation backend](docs/DUCKSTATION.md) and [early gameplay test report](docs/COMPATIBILITY.md)
 - [Build and contribute](CONTRIBUTING.md) · [Third-party notices](third_party/README.md)
-- [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Enhancement framework](patches/README.md)
+- [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Difficulty and cheat manifest](patches/README.md)
 
 Project source is published for inspection. No general reuse license has been selected for the project. Third-party components retain their own licenses.

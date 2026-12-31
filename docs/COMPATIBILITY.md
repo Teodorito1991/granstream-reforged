@@ -1,3 +1,5 @@
+> Historical report for the retired DuckStation backend. Its results do not apply to Beetle PSX HW or Mednafen.
+
 # Phase 1 verification · SLUS-00597
 
 Scope is the local Windows x64 setup, DuckStation 0.1-13474-gc3d9e030c, D3D11 and US BIOS 2.2 A. Desktop adapter SHA-256 for the executable is 532fa45443a828adae32a08eaeac4dd27e9ad56395d8018ced0d3a71a2b34dd0. See [disc identity](ENVIRONMENT.md). Phase 0 research and baseline notes are historical.

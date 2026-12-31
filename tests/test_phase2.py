@@ -60,8 +60,7 @@ class BeetleBackend(unittest.TestCase):
         self.assertIn('beetle_psx_hw_replace_textures = "enabled"', opts)
         self.assertIn('beetle_psx_hw_dump_textures = "enabled"', opts)
         self.assertIn('beetle_psx_hw_skip_bios = "enabled"', opts)
-        self.assertIn('beetle_psx_hw_widescreen_hack = "enabled"', opts)
-        self.assertIn('beetle_psx_hw_widescreen_hack_aspect_ratio = "21:9"', opts)
+        self.assertIn('beetle_psx_hw_widescreen_hint = "enabled (21:9)"', opts)
 
     def test_slang_shader_resolution(self):
         with tempfile.TemporaryDirectory() as d:
@@ -85,7 +84,7 @@ class BeetleBackend(unittest.TestCase):
         p['states'] = True
         with tempfile.TemporaryDirectory() as d:
             root = Path(d).resolve()
-            cfg = beetle.compile_config(root, root / 'sys', root / 'sav', root / 'core.cfg', root / 'cheats' / 'g.cht', p)
+            cfg = beetle.compile_config(root, root / 'sys', root / 'sav', root / 'core.cfg', root / 'cheats', p)
             self.assertIn('fastforward_ratio = "1.0"', cfg)
             self.assertIn('input_toggle_fast_forward = "nul"', cfg)
             self.assertIn('input_save_state = "nul"', cfg)
@@ -139,7 +138,7 @@ class BeetleBackend(unittest.TestCase):
                 self.assertTrue((data / 'beetle/system/scph5501.bin').is_file())
                 self.assertTrue((data / 'beetle/retroarch.cfg').is_file())
                 self.assertTrue((data / 'beetle/retroarch-core-options.cfg').is_file())
-                cht = (data / 'beetle/cheats/Granstream.cht').read_text(encoding='utf-8')
+                cht = (data / 'beetle/cheats/Beetle PSX HW/Granstream.cht').read_text(encoding='utf-8')
                 self.assertIn('D0065BCE FFEE+8009A5D4 0010', cht)
                 self.assertTrue(beetle.card(data, cue).path.is_file())
 
@@ -150,7 +149,7 @@ class BeetleBackend(unittest.TestCase):
         eff = diff.effective_cheats(p)
         self.assertEqual(len(eff), 2)
         ra = diff.compile_retroarch_cht(eff)
-        self.assertIn('800C0F04 000F', ra)
+        self.assertIn('D30C0F04 000F+800C0F04 000F', ra)
         self.assertIn('801C915C 869F+801C915E 0001', ra)
         med_lines = diff.compile_mednafen_lines(eff)
         self.assertEqual(len(med_lines), 3)
@@ -172,15 +171,17 @@ class BeetleBackend(unittest.TestCase):
         m.check(p)
         with tempfile.TemporaryDirectory() as d:
             root = Path(d).resolve()
-            cfg = beetle.compile_config(root, root / 'sys', root / 'sav', root / 'core.cfg', root / 'cheats' / 'g.cht', p)
+            cfg = beetle.compile_config(root, root / 'sys', root / 'sav', root / 'core.cfg', root / 'cheats', p)
             self.assertIn('rewind_enable = "true"', cfg)
             self.assertIn('input_rewind = "r"', cfg)
             self.assertIn('input_player1_turbo = "t"', cfg)
             self.assertIn('input_player1_up = "w"', cfg)
             self.assertIn('input_player1_b = "j"', cfg)
+            self.assertIn('input_turbo_mode = "3"', cfg)
+            self.assertIn('input_duty_cycle = "3"', cfg)
             # Veteran/Ironman locks out rewind
             vet = dict(p, challenges=['no_states'], gameplay_mods=[])
-            cfg_vet = beetle.compile_config(root, root / 'sys', root / 'sav', root / 'core.cfg', root / 'cheats' / 'g.cht', vet)
+            cfg_vet = beetle.compile_config(root, root / 'sys', root / 'sav', root / 'core.cfg', root / 'cheats', vet)
             self.assertIn('rewind_enable = "false"', cfg_vet)
             self.assertIn('input_rewind = "nul"', cfg_vet)
         # Built-in Reforged Cinematic Slang shader resolves directly from repo

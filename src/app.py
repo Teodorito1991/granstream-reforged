@@ -1,8 +1,12 @@
 """Reforged desktop shell. All runtime configuration lives under local/."""
+import gc
 import os
 import json
 import logging
+import queue
+import threading
 import time
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from datetime import datetime
@@ -22,7 +26,7 @@ import guide
 INK, BG, PANEL, FIELD = '#07121e', '#0c1a29', '#14273a', '#203951'
 GOLD, WHITE, MUTED = '#f2cb85', '#fff4da', '#afc6d6'
 PAGES = ['Home', 'Graphics', 'Difficulty', 'Controls', 'Saves', 'Profiles', 'Diagnostics']
-VERSION = 'v0.3.0'
+VERSION = 'v0.4.0'
 
 
 def label(parent, text, size=15, color=WHITE, family='Segoe UI'):
@@ -40,6 +44,71 @@ def button(parent, text, action, selected=False, width=0, padx=13):
     b.bind('<Enter>', lambda e: b.configure(bg='#ffe1a4' if selected else '#33536b'))
     b.bind('<Leave>', lambda e: b.configure(bg=GOLD if selected else FIELD))
     return b
+
+
+def descendants(widget):
+    for child in widget.winfo_children():
+        yield child
+        yield from descendants(child)
+
+
+def controls_in(widget):
+    return [w for w in descendants(widget) if isinstance(w, (tk.Button, ttk.Combobox, tk.Scale, tk.Entry))]
+
+
+def repaint(container, draw):
+    """Rebuild a container's contents without losing the keyboard user's place."""
+    try:
+        focused = container.focus_get()
+    except KeyError:  # an open combobox list is not a Tkinter widget
+        focused = None
+    before = controls_in(container)
+    index = before.index(focused) if focused in before else None
+    for child in container.winfo_children():
+        child.destroy()
+    draw()
+    after = controls_in(container)
+    if index is not None and after:
+        after[min(index, len(after) - 1)].focus_set()
+
+
+def scroller(parent, bg=PANEL, **pack):
+    """Return a frame that scrolls vertically by wheel, scrollbar or keyboard focus."""
+    outer = tk.Frame(parent, bg=bg)
+    outer.pack(fill='both', expand=True, **pack)
+    canvas = tk.Canvas(outer, bg=bg, highlightthickness=0, height=60)
+    bar = ttk.Scrollbar(outer, orient='vertical', command=canvas.yview)
+    inner = tk.Frame(canvas, bg=bg)
+    item = canvas.create_window((0, 0), window=inner, anchor='nw')
+    canvas.configure(yscrollcommand=bar.set)
+    bar.pack(side='right', fill='y')
+    canvas.pack(side='left', fill='both', expand=True)
+    inner.bind('<Configure>', lambda e: canvas.configure(scrollregion=canvas.bbox('all')))
+    canvas.bind('<Configure>', lambda e: canvas.itemconfigure(item, width=e.width))
+
+    def overflow():
+        return inner.winfo_height() > canvas.winfo_height()
+
+    def wheel(event):
+        if overflow():
+            canvas.yview_scroll(-1 if event.delta > 0 else 1, 'units')
+
+    def reveal(event):
+        widget = event.widget
+        if not isinstance(widget, tk.Misc) or not str(widget).startswith(str(inner) + '.') or not overflow():
+            return
+        top = widget.winfo_rooty() - inner.winfo_rooty()
+        bottom, view = top + widget.winfo_height(), canvas.canvasy(0)
+        if top < view:
+            canvas.yview_moveto(top / inner.winfo_height())
+        elif bottom > view + canvas.winfo_height():
+            canvas.yview_moveto((bottom - canvas.winfo_height()) / inner.winfo_height())
+
+    window = parent.winfo_toplevel()
+    window.bind('<MouseWheel>', wheel)
+    window.bind('<FocusIn>', reveal, add='+')
+    inner.canvas = canvas
+    return inner
 
 
 class App(tk.Tk):
@@ -65,14 +134,17 @@ class App(tk.Tk):
         self.note = ''
         self.valid = False
         self._thumbs = []
+        self._guide = None
+        self._build = None
         self.protocol('WM_DELETE_WINDOW', self.quit_app)
         try:
             self.db = m.load()
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, KeyError, AttributeError):
             backup = m.CONFIG.with_suffix(f'.{time.time_ns()}.invalid')
             m.CONFIG.rename(backup)
             self.db = m.fresh()
             self.note = 'Invalid configuration archived. Verify your files to start again.'
+        self.recover_card()
         self.show('Home' if self.db['paths'][0] else 'Setup')
 
     def quit_app(self):
@@ -84,9 +156,41 @@ class App(tk.Tk):
 
     def report_callback_exception(self, kind, error, trace):
         logging.error('Action failed', exc_info=(kind, error, trace))
-        self.busy = False
         self.show(self.page)
-        msg.showerror('Reforged', str(error), parent=self)
+        try:
+            owner = self.grab_current() or self
+        except KeyError:
+            owner = self
+        msg.showerror('Reforged', str(error), parent=owner)
+
+    def dialog(self, title, width, height, heading=None, modal=True):
+        """Open a window that stays usable at the launcher's minimum size. Esc closes it."""
+        win = tk.Toplevel(self)
+        win.title(title)
+        win.geometry(f'{width}x{height}')
+        win.minsize(width, min(height, 360))
+        win.configure(bg=BG)
+        win.bind('<Escape>', lambda e: win.destroy())
+        if modal:
+            win.transient(self)
+            win.grab_set()
+        win.focus_set()
+        frame = tk.Frame(win, bg=BG)
+        frame.pack(fill='both', expand=True, padx=20, pady=14)
+        if heading:
+            label(frame, heading, 22, WHITE, 'Georgia').pack(anchor='w', pady=(0, 6))
+        return win, frame
+
+    def recover_card(self):
+        """Adopt a card that v0.3.0 left in RetroArch's per-core save folder."""
+        if self.med or not self.db['paths'][0]:
+            return
+        try:
+            with launch.locked(m.DATA):
+                if beetle.adopt_sorted_card(self.active_card(), self.profile['backup_limit']):
+                    self.note = 'Recovered your Beetle PSX HW saves from an earlier version.'
+        except (OSError, ValueError):
+            logging.exception('Card recovery')
 
     @property
     def profile(self):
@@ -95,11 +199,20 @@ class App(tk.Tk):
     def show(self, page):
         if self.busy:
             return
+        same = getattr(self, 'page', None) == page
         self.page = page
         self._thumbs = []
+        try:
+            focused = self.focus_get()
+        except KeyError:
+            focused = None
+        before = controls_in(self.body) if same else []
+        index = before.index(focused) if focused in before else None
         for child in self.winfo_children():
-            child.destroy()
-        nav = tk.Frame(self, bg=INK, height=64)
+            # Dialogs are children too, and the one that asked for this refresh is still in use.
+            if not isinstance(child, tk.Toplevel):
+                child.destroy()
+        nav = self.nav = tk.Frame(self, bg=INK, height=64)
         nav.pack(fill='x')
         nav.pack_propagate(False)
         label(nav, '  ✧  ', 30, GOLD, 'Segoe UI Symbol').pack(side='left', padx=6)
@@ -131,32 +244,32 @@ class App(tk.Tk):
             self.inner.pack(fill='both', expand=True, padx=44, pady=18)
             label(self.inner, page if page != 'Setup' else 'Set up your game', 30, WHITE, 'Georgia').pack(anchor='w', pady=(0, 10))
             getattr(self, page.lower())()
+        after = controls_in(self.body)
+        if index is not None and after:
+            after[min(index, len(after) - 1)].focus_set()
+        elif focused and focused.winfo_exists():
+            focused.focus_set()  # still working in a dialog or the Guide
 
     @property
     def med(self):
         return mednafen.selected(self.db['paths'])
 
-    @property
-    def is_beetle(self):
-        return beetle.selected(self.db['paths'])
-
     def active_card(self):
-        if self.is_beetle:
-            return beetle.card(m.DATA, self.db['paths'][0] or None)
-        return cards.Card(m.DATA, self.med)
+        if self.med:
+            return mednafen.card(m.DATA)
+        return beetle.card(m.DATA, self.db['paths'][0] or None)
 
     def home(self):
         p = self.profile
         canvas = tk.Canvas(self.body, highlightthickness=0, bg=BG)
         canvas.pack(fill='both', expand=True)
-        resume = (not self.med and not self.is_beetle) and m.resumable(p)
         try:
             n = self.saves_found()
         except (ValueError, OSError):
             n = 0
             self.info.configure(text='Card needs attention. Open Saves.')
-        play = button(canvas, '▶    Play', lambda: self.start(False), True)
-        cont = button(canvas, 'Continue', lambda: self.start(resume, True))
+        play = button(canvas, '▶    Play', self.start, True)
+        cont = button(canvas, 'Continue', lambda: self.start(True))
 
         def resize(e):
             w, h = e.width, e.height
@@ -175,16 +288,13 @@ class App(tk.Tk):
             canvas.create_polygon(x + 154, y - 12, x + 160, y - 18, x + 166, y - 12, x + 160, y - 6, fill=GOLD)
             if self.med:
                 subtitle = f"Mednafen   /   {p['med_preset']}  ·  {p['med_scale']}×  ·  {p['difficulty']}"
-            elif self.is_beetle:
-                subtitle = f"Beetle PSX HW   /   {p['beetle_preset']}  ·  {p['beetle_scale']}  ·  {p['beetle_aspect']}  ·  {p['difficulty']}"
             else:
-                aspect = '16:9' if 'wide' in p['features'] else '4:3'
-                subtitle = f"{self.db['active'][:18]}   /   {p['preset']}  ·  {p['scale']}×  ·  {aspect}  ·  {p['difficulty']}"
+                subtitle = f"Beetle PSX HW   /   {p['beetle_preset']}  ·  {p['beetle_scale']}  ·  {p['beetle_aspect']}  ·  {p['difficulty']}"
             line(22, subtitle, 17)
             canvas.create_window(x, y + 87, anchor='w', window=play, width=155, height=48)
-            if n or resume:
+            if n:
                 canvas.create_window(x + 165, y + 87, anchor='w', window=cont, width=155, height=48)
-                line(142, 'Continue from last exit' if resume else 'Continue via Data Load at the title screen', 14)
+                line(142, 'Continue via Data Load at the title screen', 14)
 
         canvas.bind('<Configure>', resize)
         play.focus_set()
@@ -218,9 +328,7 @@ class App(tk.Tk):
 
     def change(self, key, value):
         p = deepcopy(self.profile)
-        if key == 'preset':
-            m.preset(p, value)
-        elif key == 'med_preset':
+        if key == 'med_preset':
             m.med_preset(p, value)
         elif key == 'beetle_preset':
             m.beetle_preset(p, value)
@@ -233,27 +341,15 @@ class App(tk.Tk):
                 active.add(key)
                 if 'no_states' in active or 'ironman' in active:
                     p['states'] = False
-                    p['auto'] = False
             else:
                 active.discard(key)
                 active = {k for k in active if key not in diff.CHALLENGES[k].get('requires', [])}
             p.update(challenges=sorted(active), difficulty='Custom')
-        elif key in m.FEATURES:
-            if key == 'wide' and value and not launch.wide_available(m.DATA):
-                raise ValueError('This experimental camera needs the verified local patch. See patches/README.md.')
-            flags = set(p['features'])
-            if value:
-                flags.update(m.FEATURES[key].get('requires', []))
-                flags.add(key)
-            else:
-                flags.discard(key)
-                flags = {k for k in flags if key not in m.FEATURES[k].get('requires', [])}
-            p.update(features=sorted(flags), preset='Custom')
         else:
             p[key] = value
-            if key in ('scale', 'filter', 'color'):
-                p['preset'] = 'Custom'
-            elif key in ('med_shader', 'med_scale', 'med_scanlines', 'med_stretch', 'med_videoip'):
+            if key in ('beetle_replace_tex', 'beetle_dump_tex') and value:
+                p['beetle_driver'] = 'vulkan'  # the only renderer that tracks textures
+            if key in ('med_shader', 'med_scale', 'med_scanlines', 'med_stretch', 'med_videoip'):
                 p['med_preset'] = 'Custom'
             elif key in ('beetle_scale', 'beetle_filter', 'beetle_dither', 'beetle_msaa', 'beetle_pgxp',
                          'beetle_pgxp_tex', 'beetle_pgxp_vertex', 'beetle_wide', 'beetle_aspect', 'beetle_cpu',
@@ -272,9 +368,7 @@ class App(tk.Tk):
 
     def switches(self, r, items):
         for key, name in items:
-            if key in m.FEATURES:
-                active = key in self.profile['features']
-            elif key in diff.CHALLENGES:
+            if key in diff.CHALLENGES:
                 active = key in self.profile['challenges']
             elif key == 'med_videoip':
                 active = bool(self.profile['med_videoip'])
@@ -299,8 +393,7 @@ class App(tk.Tk):
             self.switches(self.row('Display'), [('fullscreen', 'Fullscreen'), ('med_videoip', 'Bilinear filter')])
             self.hint('Mednafen renders with open-source OpenGL shaders: goat (CRT), sabr (smooth), autoipsharper (crisp).')
             self.actions(('Restore defaults', self.defaults), ('Undo', self.rollback), ('Change backend', lambda: self.show('Setup')))
-            return
-        if self.is_beetle:
+        else:
             r = self.row()
             for k in [*beetle.BEETLE_PRESETS, 'Custom']:
                 button(r, k, lambda name=k: self.change('beetle_preset', name),
@@ -326,38 +419,13 @@ class App(tk.Tk):
                          ('Advanced HD…', self.open_beetle_advanced),
                          ('Restore defaults', self.defaults), ('Undo', self.rollback),
                          ('Change backend', lambda: self.show('Setup')))
-            return
-        r = self.row()
-        for k in [*m.PRESETS, 'Custom']:
-            button(r, k, lambda name=k: self.change('preset', name), self.profile['preset'] == k, 14).pack(side='left', padx=6)
-        self.hint('Internal scale                              Texture filtering                            Dithering / color')
-        r = self.row()
-        for k in ['scale', 'filter', 'color']:
-            self.choice(r, k)
-        for group in ['stable', 'experimental']:
-            r = self.row(group.capitalize())
-            self.switches(r, [(k, f['label']) for k, f in m.FEATURES.items() if f['status'] == group])
-        self.hint('Wide camera requires a local patch. Menus and HUD stretch. Choose a preset to reset enhancements.')
-        self.switches(self.row(), [('fullscreen', 'Borderless fullscreen'), ('stats', 'Performance overlay')])
-        self.actions(('Restore defaults', self.defaults), ('Undo last change', self.rollback))
 
     def open_beetle_advanced(self):
-        win = tk.Toplevel(self)
-        win.title('Beetle PSX HW · Advanced HD & Textures')
-        win.geometry('640x430')
-        win.configure(bg=BG)
-        win.transient(self)
-        win.grab_set()
-
-        frame = tk.Frame(win, bg=BG)
-        frame.pack(fill='both', expand=True, padx=20, pady=14)
-        label(frame, 'Advanced HD, Widescreen & Textures', 22, WHITE, 'Georgia').pack(anchor='w', pady=(0, 8))
+        win, frame = self.dialog('Beetle PSX HW · Advanced HD & Textures', 680, 430, 'Advanced HD, Widescreen & Textures')
         box = tk.Frame(frame, bg=BG)
         box.pack(fill='both', expand=True)
 
-        def refresh():
-            for w in box.winfo_children():
-                w.destroy()
+        def draw():
             p = self.profile
 
             def add_row(title):
@@ -382,8 +450,8 @@ class App(tk.Tk):
             add_combo(r1, 'beetle_dither', 16)
 
             r2 = add_row('3D & Geometry')
-            add_toggle(r2, 'beetle_ssaa', 'Supersampling (SSAA)')
-            add_toggle(r2, 'beetle_pgxp_vertex', 'PGXP Vertex / Culling')
+            add_toggle(r2, 'beetle_ssaa', 'Supersampling (native-res output)')
+            add_toggle(r2, 'beetle_pgxp_vertex', 'PGXP vertex cache')
 
             r3 = add_row('Speed & Smoothness')
             add_toggle(r3, 'beetle_gte_oc', 'GTE Overclock')
@@ -393,11 +461,11 @@ class App(tk.Tk):
             add_toggle(r4, 'beetle_replace_tex', 'Replace Textures')
             add_toggle(r4, 'beetle_dump_tex', 'Dump Textures')
 
-            label(box, 'Place HD PNG/DDS textures in <game>-texture-replacements/ next to your CUE file.', 12, MUTED).pack(anchor='w', pady=(6, 0))
+            label(box, 'Supersampling smooths edges but outputs the original PS1 resolution. Leave it off for a sharp HD picture.\nPlace HD PNG textures in <game>-texture-replacements/ next to your CUE file.', 12, MUTED).pack(anchor='w', pady=(6, 0))
 
         def flip(key, value):
             self.change(key, value)
-            refresh()
+            repaint(box, draw)
 
         def open_tex():
             cue = self.db['paths'][0]
@@ -405,7 +473,7 @@ class App(tk.Tk):
             folder.mkdir(parents=True, exist_ok=True)
             os.startfile(folder)
 
-        refresh()
+        draw()
         bar = tk.Frame(frame, bg=BG)
         bar.pack(fill='x', pady=(10, 0))
         button(bar, 'HD Texture Studio…', lambda: (win.destroy(), self.open_texture_studio()), True).pack(side='left')
@@ -413,16 +481,7 @@ class App(tk.Tk):
         button(bar, 'Close', win.destroy).pack(side='right')
 
     def open_texture_studio(self):
-        win = tk.Toplevel(self)
-        win.title('HD Texture Studio · Old ↔ Upgraded Slider')
-        win.geometry('680x540')
-        win.configure(bg=BG)
-        win.transient(self)
-        win.grab_set()
-
-        frame = tk.Frame(win, bg=BG)
-        frame.pack(fill='both', expand=True, padx=20, pady=14)
-        label(frame, 'HD Texture Studio', 22, WHITE, 'Georgia').pack(anchor='w', pady=(0, 4))
+        win, frame = self.dialog('HD Texture Studio · Old ↔ Upgraded Slider', 700, 560, 'HD Texture Studio')
 
         cue = self.db['paths'][0]
         src_dir = tex.dump_dir(cue) if cue else (m.DATA / 'beetle' / 'texture-dump')
@@ -437,10 +496,18 @@ class App(tk.Tk):
         status_lbl.pack(anchor='w', pady=(0, 8))
 
         # Load first dumped texture or generate a built-in PS1-style sample tile for live preview
-        if dumped:
-            sample_img = Image.open(dumped[0]).convert('RGBA')
-            sample_name = dumped[0].name
-        else:
+        sample_img = None
+        for path in dumped[:40]:
+            try:
+                with Image.open(path) as im:
+                    candidate = im.convert('RGBA')
+            except (OSError, ValueError, SyntaxError):
+                continue
+            if sample_img is None or min(candidate.size) > min(sample_img.size):
+                sample_img, sample_name = candidate, path.name
+            if min(sample_img.size) >= 64:
+                break
+        if sample_img is None:
             sample_img = Image.new('RGBA', (64, 64), (24, 48, 76, 255))
             px = sample_img.load()
             for y in range(64):
@@ -494,24 +561,35 @@ class App(tk.Tk):
         right_title = label(right_col, f'Upgraded ({q_var.get()}%)', 12, GOLD)
         right_title.pack(anchor='w', padx=10, pady=(6, 4))
 
-        before_photo = ImageTk.PhotoImage(sample_img.resize((184, 184), Image.Resampling.NEAREST))
+        fit = 184 / max(sample_img.size)
+        shown = tuple(max(1, round(side * fit)) for side in sample_img.size)
+        before_photo = ImageTk.PhotoImage(sample_img.resize(shown, Image.Resampling.NEAREST))
         left_img_lbl = tk.Label(left_col, image=before_photo, bg=INK, bd=0)
         left_img_lbl.pack(pady=(0, 8))
         right_img_lbl = tk.Label(right_col, bg=INK, bd=0)
         right_img_lbl.pack(pady=(0, 8))
         win._preview_refs = [before_photo]
 
-        def update_preview(*_):
+        pending = {'id': None}
+
+        def schedule_preview(*_):
+            # Coalesce slider drags so large textures do not queue up redraws.
+            if pending['id']:
+                win.after_cancel(pending['id'])
+            pending['id'] = win.after(40, update_preview)
+
+        def update_preview():
+            pending['id'] = None
             q = q_var.get()
             q_lbl.configure(text=describe(q))
             right_title.configure(text=f'Upgraded ({q}%)')
             up = tex.upgrade_image(sample_img, q)
-            disp = up.resize((184, 184), Image.Resampling.NEAREST if q == 0 else Image.Resampling.LANCZOS)
+            disp = up.resize(shown, Image.Resampling.NEAREST if q == 0 else Image.Resampling.LANCZOS)
             after_photo = ImageTk.PhotoImage(disp)
             right_img_lbl.configure(image=after_photo)
             win._preview_refs = [before_photo, after_photo]
 
-        slider.configure(command=update_preview)
+        slider.configure(command=schedule_preview)
         update_preview()
 
         def toggle_dump():
@@ -529,27 +607,115 @@ class App(tk.Tk):
             if ai_exe else
             'Engine: Built-in Pillow HD (drop realesrgan-ncnn-vulkan.exe in tools/realesrgan/ for AI 4×)'
         )
-        label(frame, ai_lbl, 11, GOLD if ai_exe else MUTED).pack(anchor='w', pady=(0, 4))
+        if ai_exe:
+            tk.Checkbutton(frame, text=ai_lbl, variable=use_ai, bg=BG, fg=GOLD, selectcolor=INK, activebackground=BG,
+                           activeforeground=GOLD, font=('Segoe UI', -12), bd=0).pack(anchor='w', pady=(0, 4))
+        else:
+            label(frame, ai_lbl, 11, MUTED).pack(anchor='w', pady=(0, 4))
 
-        def apply_slider():
-            q = q_var.get()
+        gauge = ttk.Progressbar(frame, maximum=1)
+        gauge.pack(fill='x', pady=(0, 8))
+        job = {'cancel': None}
+
+        def commit(q):
             p = deepcopy(self.profile)
             p['beetle_tex_quality'] = q
             p['beetle_replace_tex'] = q > 0
+            if q:
+                p['beetle_driver'] = 'vulkan'
+            self.apply(p)
+
+        def apply_slider():
+            if job['cancel']:
+                job['cancel'].set()
+                status_lbl.configure(text='Cancelling after the current texture…')
+                return
+            q = q_var.get()
             if q == 0:
-                self.apply(p)
+                commit(q)
                 status_lbl.configure(text='Set to 0% (Original PS1). Texture replacement disabled.')
                 return
             if not tex.list_textures(src_dir):
-                self.apply(p)
+                commit(q)
                 status_lbl.configure(text=f'Saved quality {q}%. Play once with Dump Textures ON, then click Build & Apply.')
                 return
-            engine_name = 'Real-ESRGAN AI' if (use_ai.get() and ai_exe) else 'Pillow HD'
-            status_lbl.configure(text=f'Upgrading {len(tex.list_textures(src_dir))} textures at {q}% ({engine_name})…')
-            win.update()
-            count_done = tex.build_pack(src_dir, dst_dir, q, use_ai=use_ai.get(), esrgan_exe=ai_exe)
-            self.apply(p)
-            status_lbl.configure(text=f'Upgraded {count_done} texture(s) at {q}% ({engine_name}) and enabled HD Replacement!')
+            if self._build and self._build.is_alive():
+                status_lbl.configure(text='The previous build is still stopping. Try again in a moment.')
+                return
+            existing = tex.unmarked(src_dir, dst_dir)
+            replace = False
+            if existing:
+                replace = msg.askyesnocancel(
+                    'Existing HD textures',
+                    f'{existing} file(s) in the HD folder were made by hand or by an older version.\n\n'
+                    'Yes: replace them.   No: keep them and build the rest.', parent=win)
+                if replace is None:
+                    return
+            with_ai = bool(use_ai.get() and ai_exe)
+            engine_name = 'Real-ESRGAN AI' if with_ai else 'Pillow HD'
+            cancel, updates, report = threading.Event(), queue.SimpleQueue(), {}
+            job['cancel'] = cancel
+
+            def build():
+                # Worker thread: talks to the window through the queue only.
+                try:
+                    done = tex.build_pack(src_dir, dst_dir, q, use_ai=with_ai, esrgan_exe=ai_exe, report=report,
+                                          progress=lambda *step: updates.put(('step', step)), cancelled=cancel.is_set,
+                                          overwrite=replace)
+                    updates.put(('done', done))
+                except Exception as error:
+                    logging.exception('Texture build')
+                    updates.put(('error', error))
+
+            def finish(kind, value):
+                job['cancel'] = None
+                build_btn.configure(text='Build & Apply')
+                slider.configure(state='normal')
+                gauge.configure(value=0)
+                if kind == 'error':
+                    status_lbl.configure(text=f'Upgrade stopped: {value}')
+                    return
+                extra = f" Kept {report['kept']} existing." if report['kept'] else ''
+                extra += f" Skipped {report['failed']} unreadable." if report['failed'] else ''
+                if report['cancelled']:
+                    status_lbl.configure(text=f'Cancelled. {value} finished texture(s) stay in the HD folder.{extra}')
+                    return
+                commit(q)
+                status_lbl.configure(text=f'Upgraded {value} texture(s) at {q}% ({engine_name}) and enabled HD Replacement!{extra}')
+
+            def poll():
+                if not win.winfo_exists():
+                    return
+                latest = None
+                while not updates.empty():
+                    kind, value = updates.get()
+                    if kind != 'step':
+                        finish(kind, value)
+                        return
+                    latest = value
+                if latest and not cancel.is_set():
+                    index, total, name = latest
+                    gauge.configure(maximum=total, value=index)
+                    status_lbl.configure(text=f'Upgrading {index} / {total} at {q}% ({engine_name})  ·  {name[:34]}')
+                self.after(60, poll)
+
+            build_btn.configure(text='Cancel')
+            slider.configure(state='disabled')
+            status_lbl.configure(text=f'Preparing textures at {q}% ({engine_name})…')
+            gc.collect()  # free closed windows here: Tk objects must not be collected on the worker thread
+            self._build = threading.Thread(target=build, name='texture-build', daemon=True)
+            self._build.start()
+            poll()
+
+        def closed(event):
+            if event.widget is not win:
+                return
+            if pending['id']:
+                win.after_cancel(pending['id'])
+            if job['cancel']:
+                job['cancel'].set()
+
+        win.bind('<Destroy>', closed)
 
         def open_dir(path):
             path.mkdir(parents=True, exist_ok=True)
@@ -557,7 +723,8 @@ class App(tk.Tk):
 
         bar = tk.Frame(frame, bg=BG)
         bar.pack(fill='x')
-        button(bar, 'Build & Apply', apply_slider, True, padx=10).pack(side='left')
+        build_btn = button(bar, 'Build & Apply', apply_slider, True, padx=10)
+        build_btn.pack(side='left')
         dump_btn = button(
             bar,
             '✓  Dump Textures: ON' if self.profile['beetle_dump_tex'] else '○  Dump Textures: OFF',
@@ -590,31 +757,22 @@ class App(tk.Tk):
         button(r, 'Balance & QoL mods…', self.open_modifiers, True, padx=8).pack(side='right', padx=4)
         cheat_note = (
             'Beetle PSX HW compiles all active GameShark codes (including D0/E0 conditionals) into auto-loaded .cht files.'
-            if self.is_beetle else
-            'Mednafen compiles active 30/80 GameShark codes automatically into cheats/psx.cht (toggle in-game: Alt + T).'
+            if not self.med else
+            'Mednafen compiles active 30/80 codes and D/E conditions automatically into cheats/psx.cht (toggle in-game: Alt + T).'
         )
         self.hint(cheat_note)
         self.actions(('Reset to Standard', lambda: self.change('difficulty', 'Standard')), ('Undo', self.rollback))
 
     def open_modifiers(self):
-        win = tk.Toplevel(self)
-        win.title('In-Game Balance & QoL Modifiers (SLUS-00597)')
-        win.geometry('680x460')
-        win.configure(bg=BG)
-        win.transient(self)
-        win.grab_set()
-
-        frame = tk.Frame(win, bg=BG)
-        frame.pack(fill='both', expand=True, padx=20, pady=14)
-        label(frame, 'In-Game Balance & QoL Modifiers', 22, WHITE, 'Georgia').pack(anchor='w', pady=(0, 4))
+        win, frame = self.dialog('In-Game Balance & QoL Modifiers (SLUS-00597)', 700, 460, 'In-Game Balance & QoL Modifiers')
         label(frame, 'Experimental SLUS-00597 RAM mods compiled to Mednafen psx.cht or Beetle PSX .cht. Never modifies your disc.', 12, MUTED).pack(anchor='w', pady=(0, 10))
 
-        box = tk.Frame(frame, bg=PANEL)
-        box.pack(fill='both', expand=True, pady=(0, 10))
+        box = scroller(frame, pady=(0, 10))
 
         def refresh():
-            for w in box.winfo_children():
-                w.destroy()
+            repaint(box, draw)
+
+        def draw():
             active = set(self.profile['gameplay_mods'])
             for key, spec in diff.MODIFIERS.items():
                 on = key in active
@@ -622,7 +780,9 @@ class App(tk.Tk):
                 r.pack(fill='x', padx=10, pady=5)
                 tag = 'DIFF' if spec['kind'] == 'difficulty' else 'QOL'
                 button(r, ('✓  ' if on else '○  ') + spec['label'], lambda k=key, v=not on: toggle(k, v), on, padx=8).pack(side='left')
-                label(r, f"[{tag}] {spec['note'][:56]}", 12, MUTED).pack(side='left', padx=8)
+                note = label(r, f"[{tag}] {spec['note'].split(': ', 1)[-1]}", 12, MUTED)
+                note.configure(wraplength=330)
+                note.pack(side='left', padx=8)
 
         def toggle(key, enable):
             p = deepcopy(self.profile)
@@ -644,21 +804,12 @@ class App(tk.Tk):
         button(frame, 'Close', win.destroy).pack(anchor='e')
 
     def open_caps(self):
-        win = tk.Toplevel(self)
-        win.title('Custom Difficulty Stat Caps (SLUS-00597)')
-        win.geometry('520x340')
-        win.configure(bg=BG)
-        win.transient(self)
-        win.grab_set()
-
-        frame = tk.Frame(win, bg=BG)
-        frame.pack(fill='both', expand=True, padx=20, pady=14)
-        label(frame, 'Custom Difficulty Stat Caps', 22, WHITE, 'Georgia').pack(anchor='w', pady=(0, 4))
-        label(frame, 'Set 0 to disable a cap. Values compile to GameShark codes automatically.', 12, MUTED).pack(anchor='w', pady=(0, 10))
+        win, frame = self.dialog('Custom Difficulty Stat Caps (SLUS-00597)', 540, 340, 'Custom Difficulty Stat Caps')
+        label(frame, 'Set 0 to disable a cap. A stat above its cap is lowered to it, never raised.', 12, MUTED).pack(anchor='w', pady=(0, 10))
 
         vars_map = {}
         specs = [
-            ('cap_hp', 'Battle HP Cap (0 = off, 5–30)', 30),
+            ('cap_hp', 'Battle HP Cap (0 = off, 1–30)', 30),
             ('cap_def', 'Defense Cap (0 = off, 1–255)', 255),
             ('cap_mp', 'MP Cap (0 = off, 1–999)', 999),
         ]
@@ -674,7 +825,10 @@ class App(tk.Tk):
         def save_caps():
             p = deepcopy(self.profile)
             for key, _, _ in specs:
-                p[key] = int(vars_map[key].get())
+                try:
+                    p[key] = int(vars_map[key].get())
+                except (tk.TclError, ValueError):
+                    raise ValueError('Enter whole numbers for every cap, or 0 to turn one off.') from None
             if any(p[k] > 0 for k in ('cap_hp', 'cap_def', 'cap_mp')):
                 p['difficulty'] = 'Custom'
             self.apply(p)
@@ -691,29 +845,20 @@ class App(tk.Tk):
         button(bar, 'Cancel', win.destroy).pack(side='right')
 
     def open_guide(self):
-        win = tk.Toplevel(self)
-        win.title('Granstream Companion Guide & Missables Tracker')
-        win.geometry('720x540')
-        win.configure(bg=BG)
-
-        frame = tk.Frame(win, bg=BG)
-        frame.pack(fill='both', expand=True, padx=20, pady=14)
-        done_n, total_n = guide.progress_count(self.profile['guide_done'])
-        header = label(frame, f'Companion Guide  ·  {done_n}/{total_n} completed', 22, WHITE, 'Georgia')
+        if self._guide and self._guide.winfo_exists():
+            self._guide.lift()
+            self._guide.focus_set()
+            return
+        win, frame = self.dialog('Granstream Companion Guide & Missables Tracker', 720, 540, modal=False)
+        self._guide = win
+        header = label(frame, 'Companion Guide', 22, WHITE, 'Georgia')
         header.pack(anchor='w', pady=(0, 8))
-
-        canvas = tk.Canvas(frame, bg=BG, highlightthickness=0)
-        scroll = ttk.Scrollbar(frame, orient='vertical', command=canvas.yview)
-        inner = tk.Frame(canvas, bg=BG)
-        inner.bind('<Configure>', lambda e: canvas.configure(scrollregion=canvas.bbox('all')))
-        canvas.create_window((0, 0), window=inner, anchor='nw')
-        canvas.configure(yscrollcommand=scroll.set)
-        canvas.pack(side='left', fill='both', expand=True)
-        scroll.pack(side='right', fill='y')
+        inner = scroller(frame, bg=BG)
 
         def refresh():
-            for w in inner.winfo_children():
-                w.destroy()
+            repaint(inner, draw)
+
+        def draw():
             done = set(self.profile['guide_done'])
             d_n, t_n = guide.progress_count(done)
             header.configure(text=f'Companion Guide  ·  {d_n}/{t_n} completed')
@@ -724,7 +869,9 @@ class App(tk.Tk):
                     r = tk.Frame(inner, bg=PANEL)
                     r.pack(fill='x', pady=2, ipady=2)
                     button(r, '✓' if checked else '○', lambda i=item_id: toggle(i), checked, width=2, padx=4).pack(side='left', padx=6)
-                    label(r, text, 13, MUTED if checked else WHITE).pack(side='left', padx=6)
+                    line = label(r, text, 13, MUTED if checked else WHITE)
+                    line.configure(wraplength=570)
+                    line.pack(side='left', padx=6)
 
         def toggle(item_id):
             p = deepcopy(self.profile)
@@ -740,24 +887,15 @@ class App(tk.Tk):
         refresh()
 
     def open_cheats(self):
-        win = tk.Toplevel(self)
-        win.title('GameShark & Balance Cheats')
-        win.geometry('680x440')
-        win.configure(bg=BG)
-        win.transient(self)
-        win.grab_set()
+        win, frame = self.dialog('GameShark & Balance Cheats', 680, 440, 'Profile GameShark Codes')
+        label(frame, 'Use 30xxxxxx 00yy or 80xxxxxx yyyy PS1 codes. A D0–D3 or E0–E3 line applies to the code after it.', 13, MUTED).pack(anchor='w', pady=(0, 10))
 
-        frame = tk.Frame(win, bg=BG)
-        frame.pack(fill='both', expand=True, padx=20, pady=16)
-        label(frame, 'Profile GameShark Codes', 22, WHITE, 'Georgia').pack(anchor='w', pady=(0, 6))
-        label(frame, 'Use 8-bit (30xxxxxx 00yy) or 16-bit (80xxxxxx yyyy) PS1 GameShark codes.', 13, MUTED).pack(anchor='w', pady=(0, 10))
-
-        list_frame = tk.Frame(frame, bg=PANEL)
-        list_frame.pack(fill='both', expand=True, pady=(0, 10))
+        list_frame = scroller(frame, pady=(0, 10))
 
         def refresh():
-            for w in list_frame.winfo_children():
-                w.destroy()
+            repaint(list_frame, draw)
+
+        def draw():
             cheats = self.profile['custom_cheats']
             if not cheats:
                 label(list_frame, 'No custom cheats added yet. Click "Add code" below.', 14, MUTED).pack(padx=14, pady=14)
@@ -791,9 +929,11 @@ class App(tk.Tk):
             code = simpledialog.askstring('GameShark code', 'Enter PS1 code (e.g. 8009A5D4 0064, separate lines with +)', parent=win)
             if not code:
                 return
-            diff.parse_gameshark(code)
+            entry = dict(name=name.strip(), code=code.strip(), enabled=True)
+            diff.check_cheats([entry])
+            diff.compile_mednafen_lines([entry])  # rejects code types neither backend understands
             p = deepcopy(self.profile)
-            p['custom_cheats'].append(dict(name=name.strip(), code=code.strip(), enabled=True))
+            p['custom_cheats'].append(entry)
             p['difficulty'] = 'Custom'
             self.apply(p)
             refresh()
@@ -822,8 +962,7 @@ class App(tk.Tk):
                       f"L1/R1/L2/R2: {k(b['l1'])}/{k(b['r1'])}/{k(b['l2'])}/{k(b['r2'])}")
             self.hint('Alt + Shift + 1   Configure gamepad in game      •      Alt + T   Toggle cheats')
             self.hint('F9   Screenshot      •      Alt + Enter   Fullscreen      •      F12   Exit      •      Grave   Fast-forward')
-            return
-        if self.is_beetle:
+        else:
             r = self.row('Layout & Speed')
             self.choice(r, 'control_scheme', width=14)
             label(r, 'FF:', 13, MUTED).pack(side='left', padx=(8, 0))
@@ -832,23 +971,14 @@ class App(tk.Tk):
                 label(r, '(1× locked)', 12, GOLD).pack(side='left', padx=6)
             self.switches(self.row('QoL & States'), [
                 ('analog_dpad', 'Analog → D-pad'), ('beetle_rewind', 'Rewind (R)'),
-                ('turbo_attack', 'Turbo (T)'), ('states', 'F1/F2 states'),
+                ('turbo_attack', 'Turbo (T)'), ('states', 'F2/F4 states'),
             ])
             if self.profile['control_scheme'] == 'Modern Action':
                 self.hint('Modern Action: WASD move • J Attack (Cross) • K Guard (Circle) • U/I Square/Tri • Shift/Space L1/R1 • Q/E L2/R2')
             else:
                 self.hint('Classic: Arrows move • K/L/J/I Cross/Circle/Square/Tri • Q/E L1/R1 • 1/3 L2/R2 • Enter/Backspace Start/Select')
-            self.hint('R   Rewind (disabled in Ironman/Veteran)   •   T   Turbo Attack   •   Controllers auto-configure via RetroArch')
-            self.hint('F5   Pause   •   F6 / ~   Fast-forward   •   F10   Screenshot   •   F11   Fullscreen   •   F12   Exit')
-            return
-        self.choice(self.row('Player 1   ·   Digital pad'), 'pad')
-        self.choice(self.row('Fast-forward multiplier'), 'speed')
-        self.switches(self.row(), [('inputs', 'Input overlay'), ('mouse', 'Mouse shortcuts')])
-        self.switches(self.row(), [('states', 'F1 load / F2 save state'), ('auto', 'Resume on supported exits')])
-        self.hint('Enter or Space   Start     •     Backspace   Select     •     Arrows   D-pad     •     K / L / J / I   Cross / Circle / Square / Triangle')
-        self.hint('Q / E   L1 / R1      •      1 / 3   L2 / R2      •      DualSense Options   Start      •      Create   Select')
-        self.hint('F5   Pause      •      F6   Fast-forward      •      F10   Screenshot      •      F11   Fullscreen')
-        self.hint('Mouse left / middle / right   Cross / Start / Down     •     Wheel   Move     •     Save at crystals for lasting progress.')
+            self.hint('R   Rewind   •   Hold T   Turbo Cross   •   F2 / F4   Save / load state   (states and rewind lock in Veteran and Ironman)')
+            self.hint('F1   Menu   •   F5   Pause   •   F6 / ~   Fast-forward   •   F10   Screenshot   •   F11   Fullscreen   •   F12   Exit')
 
     def apply_med_keys(self, mapping, label_name):
         cfg = mednafen.config_path(self.db['paths'][2])
@@ -856,22 +986,11 @@ class App(tk.Tk):
         self.note = f'Mednafen bindings set to {label_name}'
         self.show('Controls')
 
-    def reset_med_keys(self):
-        self.apply_med_keys(mednafen.DEFAULT_KEYS, 'Classic')
-
     def open_keybinds(self):
         cfg = mednafen.config_path(self.db['paths'][2])
         bindings = mednafen.read_bindings(cfg)
-        win = tk.Toplevel(self)
-        win.title('Mednafen Keyboard Bindings')
-        win.geometry('540x520')
-        win.configure(bg=BG)
-        win.transient(self)
-        win.grab_set()
-
-        frame = tk.Frame(win, bg=BG)
-        frame.pack(fill='both', expand=True, padx=20, pady=14)
-        label(frame, 'Keyboard Bindings', 22, WHITE, 'Georgia').pack(anchor='w', pady=(0, 4))
+        win, frame = self.dialog('Mednafen Keyboard Bindings', 560, 520, 'Keyboard Bindings')
+        win.unbind('<Escape>')
         status = label(frame, 'Click a button, then press the new key on your keyboard.', 13, GOLD)
         status.pack(anchor='w', pady=(0, 8))
 
@@ -881,7 +1000,12 @@ class App(tk.Tk):
         widgets = {}
 
         def start_capture(key_name, title):
-            waiting['btn'] = key_name
+            def arm():
+                # After this event, so the Enter that pressed the button is not captured.
+                waiting['btn'] = key_name
+                win.focus_set()
+
+            win.after_idle(arm)
             status.configure(text=f'Press a key for {title} (Esc to cancel)…')
 
         for idx, (key_name, title) in enumerate(mednafen.BUTTON_ORDER):
@@ -898,9 +1022,11 @@ class App(tk.Tk):
 
         def on_key(event):
             target = waiting['btn']
-            if not target:
-                return
             sym = event.keysym.lower()
+            if not target:
+                if sym == 'escape':
+                    win.destroy()
+                return
             if sym == 'escape':
                 waiting['btn'] = None
                 status.configure(text='Cancelled.')
@@ -912,7 +1038,10 @@ class App(tk.Tk):
             bindings[target] = code
             widgets[target].configure(text=mednafen.key_label(code))
             waiting['btn'] = None
-            status.configure(text=f'Bound {target} to {mednafen.key_label(code)}.')
+            shared = [title for name, title in mednafen.BUTTON_ORDER if name != target and bindings[name] == code]
+            status.configure(text=f'Bound {target} to {mednafen.key_label(code)}.'
+                             + (f' Also used by {", ".join(shared)}.' if shared else ''))
+            return 'break'
 
         win.bind('<Key>', on_key)
 
@@ -928,7 +1057,13 @@ class App(tk.Tk):
         button(bar, 'Cancel', win.destroy).pack(side='right')
 
     def defaults(self):
-        self.apply(deepcopy(m.DEFAULT))
+        # Reset settings, not the player's own content. Codes are kept but switched off.
+        p = deepcopy(m.DEFAULT)
+        for key in ('guide_done', 'custom_cheats', 'backup_limit'):
+            p[key] = deepcopy(self.profile[key])
+        for cheat in p['custom_cheats']:
+            cheat['enabled'] = False
+        self.apply(p)
 
     def rollback(self):
         if self.undo:
@@ -974,7 +1109,8 @@ class App(tk.Tk):
             self.db['paths'] = [str(result[i]) for i in (1, 2, 0)]
             m.save(self.db)
             self.valid = True
-            backend_name = {'mednafen': 'Mednafen', 'beetle': 'Beetle PSX HW', 'duckstation': 'DuckStation'}[m.backend_of(self.db['paths'])]
+            backend_name = 'Mednafen' if self.med else 'Beetle PSX HW'
+            self.recover_card()
             self.note = f'Verified   ·   SLUS-00597   /   BIOS   /   {backend_name}'
             self.show('Home')
 
@@ -986,7 +1122,7 @@ class App(tk.Tk):
         self.body.pack_forget()
         wait = label(self, status, 24, GOLD, 'Georgia')
         wait.pack(expand=True)
-        for b in self.winfo_children()[0].winfo_children():
+        for b in self.nav.winfo_children():
             if isinstance(b, tk.Button):
                 b.configure(state='disabled')
         task = self.pool.submit(fn)
@@ -1004,7 +1140,7 @@ class App(tk.Tk):
                 self.note = 'Check your files and settings in Diagnostics.'
                 if self.page == 'Setup':
                     self.body.pack(fill='both', expand=True)
-                    for b in self.winfo_children()[0].winfo_children():
+                    for b in self.nav.winfo_children():
                         if isinstance(b, tk.Button):
                             b.configure(state='normal')
                     self.info.configure(text='Verification failed. Check the selected files.')
@@ -1019,7 +1155,7 @@ class App(tk.Tk):
 
         self.after(100, poll)
 
-    def start(self, resume, continuing=False):
+    def start(self, continuing=False):
         if 'single_slot' in self.profile['challenges']:
             try:
                 used = self.saves_found()
@@ -1030,7 +1166,7 @@ class App(tk.Tk):
                 f'Your memory card currently has {used} occupied slots. Continue anyway?'
             ):
                 return
-        if continuing and not resume:
+        if continuing:
             msg.showinfo('Continue from memory card', 'Press Start at the title, choose Data Load and select your saved slot.')
 
         def done(seconds):
@@ -1042,8 +1178,8 @@ class App(tk.Tk):
             logging.info('Session finished in %ds', seconds)
             self.show('Home')
 
-        logging.info('Launch %s difficulty=%s resume=%s', self.profile['preset'], self.profile['difficulty'], resume)
-        self.worker(lambda: m.run(self.db['paths'], self.profile, resume), done,
+        logging.info('Launch %s difficulty=%s', m.backend_of(self.db['paths']), self.profile['difficulty'])
+        self.worker(lambda: m.run(self.db['paths'], self.profile), done,
                     'Checking files and running the game…')
 
     def saves_found(self):
@@ -1068,8 +1204,8 @@ class App(tk.Tk):
         label(r, 'Keep backups:', 13, MUTED).pack(side='left', padx=(14, 0))
         self.choice(r, 'backup_limit', width=10, display=lambda v: str(v) if v else 'Unlimited')
         shots = sorted((m.DATA / 'screenshots').glob('*.png'), key=lambda f: f.stat().st_mtime, reverse=True)
-        card_folder = 'beetlecards' if self.is_beetle else ('medcards' if self.med else 'memcards')
-        self.actions(('Open backups', lambda: self.folder('backups')),
+        card_folder = 'medcards' if self.med else 'beetlecards'
+        self.actions(('Open backups', lambda: self.folder(self.active_card().backups)),
                      ('Memory cards', lambda: self.folder(card_folder)),
                      ('Open screenshots', lambda: self.folder('screenshots')),
                      (f'Gallery ({len(shots)})', lambda: self.open_gallery(shots)))
@@ -1078,35 +1214,27 @@ class App(tk.Tk):
             strip.pack(fill='x', pady=(6, 0))
             for shot in shots[:4]:
                 try:
-                    img = ImageOps.fit(Image.open(shot).convert('RGB'), (116, 82))
+                    with Image.open(shot) as im:
+                        img = ImageOps.fit(im.convert('RGB'), (116, 82))
                     photo = ImageTk.PhotoImage(img)
                     self._thumbs.append(photo)
                     b = tk.Button(strip, image=photo, command=lambda f=shot: os.startfile(f),
                                   bg=PANEL, relief='flat', cursor='hand2', bd=1)
                     b.pack(side='left', padx=(0, 8))
-                except OSError:
+                except (OSError, ValueError, SyntaxError):
                     continue
         else:
             self.hint(f'No screenshots yet   •   Press F{9 if self.med else 10} during play to capture.')
 
     def open_slots(self):
         card = self.active_card()
-        win = tk.Toplevel(self)
-        win.title('Per-Slot Memory Card Manager')
-        win.geometry('640x480')
-        win.configure(bg=BG)
-        win.transient(self)
-        win.grab_set()
-
-        frame = tk.Frame(win, bg=BG)
-        frame.pack(fill='both', expand=True, padx=20, pady=14)
-        label(frame, 'Memory Card Slots (1–15)', 22, WHITE, 'Georgia').pack(anchor='w', pady=(0, 6))
-        box = tk.Frame(frame, bg=PANEL)
-        box.pack(fill='both', expand=True, pady=(0, 10))
+        win, frame = self.dialog('Per-Slot Memory Card Manager', 640, 480, 'Memory Card Slots (1–15)')
+        box = scroller(frame, pady=(0, 10))
 
         def refresh():
-            for w in box.winfo_children():
-                w.destroy()
+            repaint(box, draw)
+
+        def draw():
             slots = card.slots()
             used = [s for s in slots if s['used']]
             if not used:
@@ -1128,7 +1256,9 @@ class App(tk.Tk):
             self.show('Saves')
 
         def import_one():
-            src = files.askopenfilename(parent=win, filetypes=[('PS1 memory card', '*.mcd *.mcr')])
+            old = m.DATA / 'memcards'  # cards of the retired DuckStation backend
+            src = files.askopenfilename(parent=win, filetypes=[('PS1 memory card', '*.mcd *.mcr *.srm')],
+                                        initialdir=old if old.is_dir() else m.DATA)
             if not src:
                 return
             raw = cards.read(Path(src))
@@ -1154,27 +1284,17 @@ class App(tk.Tk):
 
     def open_backups(self):
         card = self.active_card()
-        win = tk.Toplevel(self)
-        win.title('Backup History')
-        win.geometry('620x440')
-        win.configure(bg=BG)
-        win.transient(self)
-        win.grab_set()
-
-        frame = tk.Frame(win, bg=BG)
-        frame.pack(fill='both', expand=True, padx=20, pady=14)
-        label(frame, 'Automatic & Manual Backups', 22, WHITE, 'Georgia').pack(anchor='w', pady=(0, 6))
-        box = tk.Frame(frame, bg=PANEL)
-        box.pack(fill='both', expand=True, pady=(0, 10))
+        win, frame = self.dialog('Backup History', 640, 440, 'Automatic & Manual Backups')
+        box = scroller(frame, pady=(0, 10))
         items = card.list_backups()
         if not items:
             label(box, 'No backups yet.', 14, MUTED).pack(padx=14, pady=14)
         else:
-            for item in items[:12]:
+            for item in items:
                 r = tk.Frame(box, bg=PANEL)
                 r.pack(fill='x', padx=8, pady=3)
                 stamp = datetime.fromtimestamp(item['mtime']).strftime('%Y-%m-%d %H:%M:%S')
-                label(r, f"{stamp}   ·   {item['saves']} save(s)", 14, WHITE).pack(side='left', padx=6)
+                label(r, f"{stamp}   ·   {item['saves']} save(s)" + ('   ·   any backend' if item['shared'] else ''), 14, WHITE).pack(side='left', padx=6)
                 if item['saves']:
                     button(r, 'Restore', lambda p=item['path']: restore_one(p), padx=8).pack(side='right', padx=4)
 
@@ -1183,7 +1303,6 @@ class App(tk.Tk):
                 return
             with launch.locked(m.DATA):
                 card.restore(path, limit=self.profile['backup_limit'])
-                (m.DATA / 'resume.info').unlink(missing_ok=True)
             self.note = 'Restored backup ' + path.name
             win.destroy()
             self.show('Saves')
@@ -1191,32 +1310,30 @@ class App(tk.Tk):
         button(frame, 'Close', win.destroy).pack(anchor='e')
 
     def open_gallery(self, shots):
-        win = tk.Toplevel(self)
-        win.title('Screenshot Gallery')
-        win.geometry('760x520')
-        win.configure(bg=BG)
-        win.transient(self)
-        win.grab_set()
-        frame = tk.Frame(win, bg=BG)
-        frame.pack(fill='both', expand=True, padx=20, pady=14)
-        label(frame, f'Screenshots ({len(shots)})', 22, WHITE, 'Georgia').pack(anchor='w', pady=(0, 8))
-        grid = tk.Frame(frame, bg=BG)
-        grid.pack(fill='both', expand=True)
-        refs = []
-        win._refs = refs
+        win, frame = self.dialog('Screenshot Gallery', 780, 520, f'Screenshots ({len(shots)})')
+        grid = scroller(frame, bg=BG)
+        refs = win._refs = []
         if not shots:
             label(grid, 'No screenshots captured yet.', 14, MUTED).pack(pady=20)
-        else:
-            for idx, shot in enumerate(shots[:12]):
-                try:
-                    img = ImageOps.fit(Image.open(shot).convert('RGB'), (165, 118))
-                    photo = ImageTk.PhotoImage(img)
-                    refs.append(photo)
-                    b = tk.Button(grid, image=photo, command=lambda f=shot: os.startfile(f),
-                                  bg=PANEL, relief='flat', cursor='hand2', bd=1)
-                    b.grid(row=idx // 4, column=idx % 4, padx=6, pady=6)
-                except OSError:
-                    continue
+
+        def add(index):
+            # One per idle cycle: decoding dozens of 4K captures at once would freeze the window.
+            if index >= len(shots) or not win.winfo_exists():
+                return
+            shot = shots[index]
+            try:
+                with Image.open(shot) as im:
+                    photo = ImageTk.PhotoImage(ImageOps.fit(im.convert('RGB'), (165, 118)))
+            except (OSError, ValueError, SyntaxError):
+                photo = None
+            if photo:
+                place = len(refs)
+                refs.append(photo)
+                tk.Button(grid, image=photo, command=lambda f=shot: os.startfile(f), bg=PANEL, relief='flat',
+                          cursor='hand2', bd=1).grid(row=place // 4, column=place % 4, padx=6, pady=6)
+            self.after(1, add, index + 1)
+
+        add(0)
         button(frame, 'Close', win.destroy).pack(anchor='e', pady=(8, 0))
 
     def manage(self, mode):
@@ -1224,11 +1341,10 @@ class App(tk.Tk):
         limit = self.profile['backup_limit']
         with launch.locked(m.DATA):
             if mode == 'restore':
-                source = files.askopenfilename(filetypes=[('Raw memory card', '*.mcd')])
-                if not source or not msg.askyesno('Import', 'Back up and replace the shared card?'):
+                source = files.askopenfilename(filetypes=[('Raw memory card', '*.mcd *.mcr *.srm')])
+                if not source or not msg.askyesno('Import', 'Back up and replace the whole card for this backend?'):
                     return
                 card.restore(Path(source), limit=limit)
-                (m.DATA / 'resume.info').unlink(missing_ok=True)
             else:
                 card.prepare()
                 if mode == 'backup':
@@ -1237,7 +1353,10 @@ class App(tk.Tk):
                     target = files.asksaveasfilename(defaultextension='.mcd', filetypes=[('Raw memory card', '*.mcd')])
                     if not target:
                         return
-                    card.export(Path(target))
+                    if Path(target).suffix.lower() != '.mcd':
+                        raise ValueError('Use a .mcd filename.')
+                    # The save dialog has already confirmed replacing an existing file.
+                    cards.atomic(Path(target), cards.read(card.path))
         self.note = 'Card operation complete   ·   ' + mode
         self.show('Saves')
 
@@ -1294,8 +1413,8 @@ class App(tk.Tk):
         if path:
             if Path(path).suffix.lower() != '.json':
                 raise ValueError('Use a new JSON filename.')
-            with open(path, 'x', encoding='utf-8') as f:
-                json.dump(dict(schema=1, profile=self.profile), f, indent=2)
+            # The save dialog has already confirmed replacing an existing file.
+            cards.atomic(Path(path), json.dumps(dict(schema=1, profile=self.profile), indent=2).encode())
             self.info.configure(text='Profile exported.')
 
     def import_profile(self):
@@ -1307,25 +1426,24 @@ class App(tk.Tk):
             self.create(obj['profile'])
 
     def diagnostics(self):
-        log_folder = 'beetle/logs' if self.is_beetle else (mednafen.PROGRAM.parent if self.med else '.')
+        log_folder = mednafen.PROGRAM.parent if self.med else 'beetle/logs'
         self.actions(('Verify files', lambda: self.validate_files(self.db['paths'])),
                      ('Change paths', lambda: self.show('Setup')),
                      ('Restore defaults', self.defaults),
                      ('Open logs', lambda: self.folder(log_folder)))
         self.hint('Mednafen   •   Alt + Shift + 1 for gamepad, Alt + T for cheats.' if self.med
-                  else ('Beetle PSX HW   •   Open-source Vulkan/OpenGL HD core via RetroArch. Press F1 in-game for quick menu.' if self.is_beetle
-                        else 'No input? Focus the game, enable the input overlay and try Enter. Check SDL 0 or SDL 1 in Controls.'))
+                  else 'Beetle PSX HW   •   Open-source Vulkan/OpenGL HD core via RetroArch. Press F1 in-game for quick menu.')
         self.hint('Visual problems? Restore defaults and use Play for a clean boot. Choose Data Load to recover your save.')
         self.hint('Last emulator log   /   Local only   •   Logs can contain private paths and device information')
         box = tk.Text(self.inner, height=9, width=55, bg=INK, fg=MUTED, font=('Consolas', -13), padx=12, pady=10, wrap='word', relief='flat')
         box.pack(fill='both', expand=True)
-        log = (m.DATA / 'beetle/logs/retroarch.log' if self.is_beetle
-               else (mednafen.PROGRAM.parent / 'session.log' if self.med else m.DATA / 'duckstation.log'))
+        log = mednafen.PROGRAM.parent / 'session.log' if self.med else m.DATA / 'beetle/logs/retroarch.log'
         if log.exists():
             with log.open(encoding='utf-8', errors='replace') as f:
-                for line in f:
-                    if self.med or self.is_beetle or any(x in line for x in ('E/', 'W/', 'SDL-', 'Scale:', 'Filtering:', 'Dithering:', 'booted in', 'entry point', 'Memory Card 1', 'game patch is active')):
-                        box.insert('end', line)
+                # Core logs grow to megabytes. The shader-module lines carry no diagnostic value.
+                recent = deque((line for line in f if 'Creating shader module' not in line), maxlen=400)
+            box.insert('end', ''.join(recent))
+            box.see('end')
         else:
             box.insert('end', 'Launch the game to collect diagnostics.')
         box.configure(state='disabled')

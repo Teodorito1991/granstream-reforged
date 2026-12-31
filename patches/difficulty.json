@@ -45,19 +45,19 @@
       "label": "Fragile Hero (Battle HP cap 15)",
       "kind": "difficulty",
       "conflicts": ["practice_hp"],
-      "code": "800C0F04 000F",
+      "code": "D30C0F04 000F\n800C0F04 000F",
       "note": "Experimental SLUS-00597 RAM mod: caps in-battle HP gauge at 15/30 so every hit counts."
     },
     "glass_cannon": {
       "label": "Glass Cannon (Low Defense)",
       "kind": "difficulty",
-      "code": "80095C98 000A",
+      "code": "D3095C98 000A\n80095C98 000A",
       "note": "Experimental SLUS-00597 RAM mod: caps Eon's Defense stat at 10 for high-stakes combat."
     },
     "low_mp": {
       "label": "Scarce Magic (MP cap 10)",
       "kind": "difficulty",
-      "code": "801C981E 000A",
+      "code": "D31C981E 000A\n801C981E 000A",
       "note": "Experimental SLUS-00597 RAM mod: caps MP at 10 to prevent spell spam."
     },
     "no_grind_gp": {
