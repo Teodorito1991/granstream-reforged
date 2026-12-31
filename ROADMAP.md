@@ -1,4 +1,4 @@
-# After v0.5.0-rc.1
+# After v0.5.0-rc.2
 
 1. **Validate the new release on a second PC.** Exercise actual Story key presses, controllers, natural Mednafen shutdown, live backup rehearsal, save transfer in both directions and graphics fallback on a smaller GPU. Verify the installer shortcut and clean removal.
 2. **Advance the same early save through multiple battles.** Compare enemy gauge readings against game logic, measure HP refill at LP rollover and repeat with different armor. Observe a purchase, an inventory change, a level gain, scripted defeat, boss transition and later cold saves. Keep writes disabled until the underlying fields, bounds and progression impact are demonstrated.

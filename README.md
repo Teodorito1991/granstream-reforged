@@ -1,12 +1,16 @@
 # The Granstream Saga · Reforged
 
-**v0.5.0-rc.1 · Windows x64** · [Phase 2 findings](docs/PHASE2.md) · [Installation](docs/INSTALL.md) · [Changelog](CHANGELOG.md)
+**v0.5.0-rc.2 · Windows x64** · [Phase 2 findings](docs/PHASE2.md) · [Installation](docs/INSTALL.md) · [Changelog](CHANGELOG.md)
 
 Reforged runs your USA PlayStation disc with Beetle PSX HW or Mednafen. Try a fight from an old save without restoring your card, slow down a difficult moment, and return to the original game settings in one click.
 
-The release candidate is separate from the [published v0.4.0 release](https://github.com/Teodorito1991/granstream-reforged/releases/tag/v0.4.0). Use **Reforged-Setup-0.5.0-rc.1.exe** from the candidate package or [build from source](CONTRIBUTING.md). The installer is unsigned.
+The release candidate is separate from the [published v0.4.0 release](https://github.com/Teodorito1991/granstream-reforged/releases/tag/v0.4.0). Use **Reforged-Setup-0.5.0-rc.2.exe** from the candidate package or [build from source](CONTRIBUTING.md). The installer is unsigned.
 
 ![Launcher with original sky illustration, shown in v0.1](docs/launcher.jpg)
+
+## Local HD Eon preview
+
+With the private prototype installed, select **Graphics → Advanced HD → Try HD Eon** on Beetle. Press **B** in the field to compare heads. The preview keeps a separate card. Ordinary Play uses the standard core. The experimental model and modified core are excluded from downloads. See [preview setup and test results](docs/PHASE2.md#hd-eon-preview).
 
 ## Start playing
 

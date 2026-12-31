@@ -1,5 +1,6 @@
 """Adapter for open-source RetroArch + Beetle PSX HW (mednafen_psx_hw_libretro)."""
 from pathlib import Path
+import hashlib
 import subprocess
 import time
 import launch
@@ -332,8 +333,8 @@ def compile_config(data, system_dir, save_dir, core_opts_path, cheats_dir, p, sh
     return '\n'.join(lines) + '\n'
 
 
-def arguments(exe, cue, cfg_path, p, shader_file=None, log_file=None):
-    args = [exe, '-L', core_path(exe), '--config', cfg_path]
+def arguments(exe, cue, cfg_path, p, shader_file=None, log_file=None, *, core=None):
+    args = [exe, '-L', core or core_path(exe), '--config', cfg_path]
     if log_file:
         # --log-file alone is not enough: nothing is recorded unless verbosity is on.
         args.extend(['--verbose', '--log-file', log_file])
@@ -345,9 +346,33 @@ def arguments(exe, cue, cfg_path, p, shader_file=None, log_file=None):
     return args
 
 
-def run(exe, cue, bios, data, p):
+EON_PACK = {
+    CORE_NAME: '56718b381d952ddc86d0e24cc7dd0f293ee074922fbde0a6c8fa3e611faafd73',
+    'eon_head.bin': 'd058dcf02f919b7db9bb4af0bd9e997dfe2a2b154ec7677b9291435de9437e87',
+}
+
+
+def stage_eon(folder, bdir):
+    # Validate both inputs before writing either. Never execute scripts from the pack.
+    verified = {}
+    for name, digest in EON_PACK.items():
+        path = folder / name
+        if not path.is_file() or path.stat().st_size > 64 * 1024 * 1024:
+            raise ValueError(f'Missing or invalid HD Eon file: {name}')
+        raw = path.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != digest:
+            raise ValueError(f'Unrecognized HD Eon file: {name}')
+        verified[name] = raw
+    core = bdir / 'cores' / CORE_NAME
+    cards.atomic(bdir / 'system' / 'granstream-remaster' / 'eon_head.bin', verified['eon_head.bin'])
+    cards.atomic(core, verified[CORE_NAME])
+    return core
+
+
+def run(exe, cue, bios, data, p, *, eon_folder=None, seed=None):
     with launch.locked(data):
         bdir = data / 'beetle'
+        custom = stage_eon(eon_folder, bdir) if eon_folder else None
         sys_dir = bdir / 'system'
         cheats_dir = bdir / 'no-auto-cheats'
         logs_dir = bdir / 'logs'
@@ -361,11 +386,16 @@ def run(exe, cue, bios, data, p):
         slot = card(data, cue)
         limit = p.get('backup_limit', 0)
         adopt_sorted_card(slot, limit=limit)
+        if custom and seed and seed.is_file() and not slot.path.exists():
+            cards.atomic(slot.path, cards.read(seed))
         slot.prepare()
         slot.backup(limit=limit, routine=True)
 
         core_opts = bdir / 'retroarch-core-options.cfg'
-        cards.atomic(core_opts, compile_core_options(p).encode('utf-8'))
+        options = compile_core_options(p)
+        if custom:
+            options += 'beetle_psx_hw_reforged_models = "enabled"\n'
+        cards.atomic(core_opts, options.encode('utf-8'))
 
         # Old .cht files may belong to the player. Keep them intact and use an empty path.
         shader_file = shader_path(exe, p.get('beetle_shader', 'none'))
@@ -373,7 +403,7 @@ def run(exe, cue, bios, data, p):
         cards.atomic(cfg_path, compile_config(data, sys_dir, slot.path.parent, core_opts, cheats_dir, p, shader_file).encode('utf-8'))
 
         start = time.monotonic()
-        result = subprocess.call(arguments(exe, cue, cfg_path, p, shader_file, logs_dir / 'retroarch.log'), cwd=exe.parent)
+        result = subprocess.call(arguments(exe, cue, cfg_path, p, shader_file, logs_dir / 'retroarch.log', core=custom), cwd=exe.parent)
         if result:
             raise ValueError('RetroArch / Beetle PSX HW exited with an error. See Diagnostics.')
         cards.read(slot.path)

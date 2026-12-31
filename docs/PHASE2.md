@@ -60,3 +60,13 @@ Omit --battle for a menu sample. Use --aspect 16:9 or --aspect 21:9 for an alter
 ## Native execution track
 
 [PS1Recomp](https://github.com/PS1Recomp/ps1-recomp) translates MIPS into C++ with a separate hardware runtime. Its [BIOS card-search work](https://github.com/PS1Recomp/ps1-recomp/commit/49c4a5164149a0b0eeaf1299f7cffa56d5ee1df1) is directly relevant to Data Load. [PSXRecomp](https://github.com/RetroPortingToolKit/psxrecomp) describes native execution with fallback when guest code changes. Its [widescreen draw ordering change](https://github.com/RetroPortingToolKit/psxrecomp/commit/d41e33ef4f8c36b70d79369f9742b8e7dbb050aa) illustrates why rendering parity requires runtime work. Neither project was built or validated with this disc here. The next experiment should use a separate private build, trace executable transitions, and compare BIOS boot, film playback, card search, guardian timing and return to exploration against the same recorded inputs. Keep generated game code and assets out of the public tree.
+
+## HD Eon preview
+
+This local experiment uses a modified Beetle PSX HW build based on b4ec581. It changes Eon's head in exploration. Battle uses a different model. The replacement can revert to the original when the camera fit fails. The custom core runs the interpreter and requires Vulkan. Long sessions, other hardware and battle replacements are unverified.
+
+If you already have the December 31 prototype, copy its `mednafen_psx_hw_libretro.dll` and `model/eon_head.bin` side by side into `local/eon/` under the launcher. Keep the standard RetroArch installation intact. Both files must match the SHA-256 values in `src/beetle.py` before the launcher stages either one. No prototype scripts run. The installer and repository omit both files and all test states and captures.
+
+Choose **Graphics → Advanced HD → Try HD Eon** with Beetle selected. Press **B** to compare in the field. The preview uses native CPU timing with supersampling and texture packs off. It leaves the profile unchanged. On first launch the preview copies the active Beetle card if present. Subsequent sessions keep their own progress in `local/SLUS-00597/eon-preview/beetlecards/`. The usual Saves page manages the ordinary card. Exit and use Play to return. Remove the local/eon folder to hide the preview button.
+
+Three paired runs using private states compared the same custom core with replacement disabled and enabled. At 960 × 720, the changed regions measured 55 × 78, 45 × 63 and 124 × 154 pixels. The enabled runs reported 7, 7 and 28 frames with replacement respectively. The third run also logged one fallback frame. This checks rendering, not sustained speed or controller behavior.

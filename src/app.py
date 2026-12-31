@@ -26,7 +26,7 @@ import guide
 INK, BG, PANEL, FIELD = '#07121e', '#0c1a29', '#14273a', '#203951'
 GOLD, WHITE, MUTED = '#f2cb85', '#fff4da', '#afc6d6'
 PAGES = ['Home', 'Graphics', 'Difficulty', 'Controls', 'Saves', 'Profiles', 'Diagnostics']
-VERSION = 'v0.5.0-rc.1'
+VERSION = 'v0.5.0-rc.2'
 
 
 def label(parent, text, size=15, color=WHITE, family='Segoe UI'):
@@ -477,9 +477,21 @@ class App(tk.Tk):
             folder.mkdir(parents=True, exist_ok=True)
             os.startfile(folder)
 
+        def preview():
+            if not msg.askokcancel('HD Eon preview',
+                    'Exploration only. Press B to switch heads. Uses Vulkan and a separate card. '
+                    'Your current Beetle card is copied only on first launch. Preview saves stay separate.',
+                    parent=win):
+                return
+            win.destroy()
+            self.worker(lambda: m.preview_eon(self.db['paths'], self.profile),
+                        lambda seconds: self.show('Home'), 'Running HD Eon preview…')
+
         draw()
         bar = tk.Frame(frame, bg=BG)
         bar.pack(fill='x', pady=(10, 0))
+        if (m.HOME / 'eon').is_dir():
+            button(bar, 'Try HD Eon', preview, padx=8).pack(side='left', padx=4)
         button(bar, 'HD Texture Studio…', lambda: (win.destroy(), self.open_texture_studio()), True).pack(side='left')
         button(bar, 'Open textures folder', open_tex).pack(side='left', padx=8)
         button(bar, 'Close', win.destroy).pack(side='right')

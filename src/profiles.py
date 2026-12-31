@@ -208,6 +208,19 @@ def resolve(p, backend):
     return out, notes
 
 
+def preview_eon(paths, p):
+    if backend_of(paths) != 'beetle':
+        raise ValueError('HD Eon requires Beetle PSX HW.')
+    exe, cue, bios, data = verify(paths)
+    settings, _ = resolve(p, 'beetle')
+    settings.update(beetle_driver='vulkan', beetle_dump_tex=False, beetle_replace_tex=False,
+                    beetle_ssaa=False, beetle_cpu='100%(native)', beetle_gte_oc=False)
+    root = data / 'eon-preview'
+    with launch.locked(data):
+        return beetle.run(exe, cue, bios, root, settings, eon_folder=HOME / 'eon',
+                          seed=beetle.card(data, cue).path)
+
+
 def run(paths, p, rehearsal=None):
     exe, cue, bios, data = verify(paths)
     backend = backend_of(paths)
