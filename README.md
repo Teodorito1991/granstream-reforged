@@ -17,16 +17,16 @@ No game, firmware, game artwork, patch payloads or save files are provided. This
 
 ## Choose a backend
 
-| | Mednafen 1.32.1 | DuckStation 0.1-13474 |
-|---|---|---|
-| Installation | Automatic | Supply the compatible x64 build separately |
-| BIOS | SCPH-5501 US | ps-22a US |
-| Display | Native rendering, 4:3, 960 × 720 window or fullscreen | Original, Enhanced, Remastered, Custom |
-| Controller | Remap with Alt + Shift + 1 in game | DualSense via SDL plus keyboard |
-| Progress | Card, Data Load | Card, Data Load and conditional resume |
-| Test coverage | Boot and initialization | Early gameplay, controller reconnect and cold save reload |
+| | Mednafen 1.32.1 (Default) | Beetle PSX HW (Open-Source HD) | DuckStation (Legacy) |
+|---|---|---|---|
+| License / Stack | GPL v2, automatic install | GPL v2/v3 via RetroArch + `mednafen_psx_hw_libretro.dll` | External legacy build |
+| BIOS | SCPH-5501 US | SCPH-5501 US | ps-22a US |
+| Display | Native PS1 + OpenGL shaders (`goat` CRT, `sabr`, `autoipsharper`, scanlines) | Vulkan/OpenGL `1×`–`8×` HD 3D, PGXP, MSAA, `JINC2`/`SABR`/`xBR`, 16:9, CPU overclock | Original, Enhanced, Remastered, Custom |
+| Controls | In-app keybind editor + `Alt + Shift + 1` gamepad | Auto-configured gamepad + Left analog → D-pad | DualSense via SDL + keyboard |
+| Difficulty & Cheats | Presets, Challenges + `30`/`80` GameShark (`psx.cht`) | Presets, Challenges + full GameShark (`.cht`) | Presets & Challenges |
+| Progress | Per-slot card manager & backup rotation | Per-slot card manager & backup rotation | Card, Data Load & conditional resume |
 
-Use **Diagnostics → Change paths** to switch. **Each backend has its own memory card.** Export a .mcd on Saves before switching, then import it in the new backend. Import replaces the entire destination card after backup. Use Play and Data Load. Keep backups until you have verified your progress.
+Use **Diagnostics → Change paths** to switch. **Each backend has its own memory card.** Use **Saves → Manage slots…** to copy individual saves between cards, or export/import a full `.mcd`. Keep backups until you have verified your progress.
 
 ### Mednafen keys
 

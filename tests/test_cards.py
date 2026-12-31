@@ -3,16 +3,20 @@ from pathlib import Path
 import tempfile
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
-from cards import Card, count, blank, read, reduce, xor
+from cards import Card, count, blank, read, list_slots, reduce, xor
 
 
-def fixture():
+def fixture(title=None):
     b = bytearray(blank())
     b[128] = 0x51
     b[133] = 0x20
     b[138:150] = b"BASLUS-00597"
     b[255] = reduce(xor, b[128:255])
     b[8192:8194] = b"SC"
+    if title:
+        enc = title.encode("cp932")[:64]
+        b[8196:8196 + len(enc)] = enc
+        b[8196 + len(enc):8196 + len(enc) + 2] = b"\x00\x00"
     return b
 
 

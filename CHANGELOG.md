@@ -1,3 +1,11 @@
+# v0.3.0 · Open-source HD graphics, Difficulty modes and QoL overhaul
+
+- Added **Beetle PSX HW (RetroArch GPL core)** backend for DuckStation-free HD 3D rendering: Vulkan/OpenGL drivers, `1×`–`8×` internal resolution, PGXP geometry & texture correction, MSAA, texture filtering (`nearest`, `bilinear`, `3-point`, `SABR`, `xBR`, `JINC2`), dithering control, `16:9` widescreen hack, CPU overclocking (`100%`–`200%`), skip-BIOS fast boot, left-analog-to-D-pad mapping, and full GameShark `.cht` cheat support.
+- Upgraded **Mednafen** graphics with built-in OpenGL shader presets (**Original**, **CRT** `goat`, **Sharp** `autoipsharper`, **Smooth** `sabr`), scale (`2×`–`5×`), scanline opacity, aspect/stretch modes, and bilinear filtering.
+- Added a **Difficulty** tab with **Standard**, **Veteran**, **Nightmare**, and **Custom** presets, launcher-enforced challenge modifiers (**Ironman mode**, **Crystal saves only**, **Authentic speed 1×**, **One-slot challenge**), and a **GameShark / Balance Cheats** manager compiling automatically to Mednafen `psx.cht` and RetroArch `.cht`.
+- Added **Per-Slot Memory Card Manager** (Shift-JIS save title decoding, single-slot delete, and single-slot import across cards/backends), configurable **Backup Rotation & History** with one-click restore, an interactive **Mednafen Keyboard Bindings** editor, and a **Screenshot Gallery** with inline thumbnails.
+- Added automatic migration for existing `v0.2.0` profiles and expanded desktop/backend regression tests.
+
 # v0.2.0 · Windows installer and a choice of backends
 
 - Added a Windows x64 online installer with a per-user runtime, pinned upstream downloads, SHA-256 checks and a Start menu shortcut.

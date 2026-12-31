@@ -5,6 +5,7 @@ import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
+from datetime import datetime
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, filedialog as files, messagebox as msg, simpledialog
@@ -13,26 +14,29 @@ import profiles as m
 import launch
 import cards
 import mednafen
+import beetle
+import difficulty as diff
 
 INK, BG, PANEL, FIELD = '#07121e', '#0c1a29', '#14273a', '#203951'
 GOLD, WHITE, MUTED = '#f2cb85', '#fff4da', '#afc6d6'
-PAGES = ['Home','Graphics','Controls','Saves','Profiles','Diagnostics']
+PAGES = ['Home', 'Graphics', 'Difficulty', 'Controls', 'Saves', 'Profiles', 'Diagnostics']
+VERSION = 'v0.3.0'
 
 
 def label(parent, text, size=15, color=WHITE, family='Segoe UI'):
-    return tk.Label(parent, text=text, fg=color, bg=parent['bg'], font=(family,-size),
+    return tk.Label(parent, text=text, fg=color, bg=parent['bg'], font=(family, -size),
                     anchor='w', justify='left', bd=0)
 
 
-def button(parent, text, action, selected=False, width=0):
+def button(parent, text, action, selected=False, width=0, padx=13):
     b = tk.Button(parent, text=text, command=action, cursor='hand2', relief='flat',
                   bg=GOLD if selected else FIELD, fg=INK if selected else WHITE,
                   activebackground='#ffdfa3', activeforeground=INK, width=width,
-                  font=('Segoe UI',-14,'bold'), padx=13, pady=7, bd=0, highlightthickness=1,
+                  font=('Segoe UI', -14, 'bold'), padx=padx, pady=7, bd=0, highlightthickness=1,
                   highlightbackground=parent['bg'], highlightcolor=WHITE)
-    b.bind('<Return>', lambda e:b.invoke())
-    b.bind('<Enter>',lambda e:b.configure(bg='#ffe1a4' if selected else '#33536b'))
-    b.bind('<Leave>',lambda e:b.configure(bg=GOLD if selected else FIELD))
+    b.bind('<Return>', lambda e: b.invoke())
+    b.bind('<Enter>', lambda e: b.configure(bg='#ffe1a4' if selected else '#33536b'))
+    b.bind('<Leave>', lambda e: b.configure(bg=GOLD if selected else FIELD))
     return b
 
 
@@ -41,27 +45,28 @@ class App(tk.Tk):
         super().__init__()
         self.title('Reforged  •  The Granstream Saga')
         self.geometry('1100x690')
-        self.minsize(910,620)
+        self.minsize(910, 620)
         self.configure(bg=BG)
-        theme=ttk.Style(self)
+        theme = ttk.Style(self)
         theme.theme_use('clam')
-        theme.configure('TCombobox',padding=5,arrowsize=14,arrowcolor=GOLD,bordercolor=FIELD,
-                        darkcolor=FIELD,lightcolor=FIELD,background=FIELD)
-        theme.map('TCombobox',fieldbackground=[('readonly',FIELD)],foreground=[('readonly',WHITE)],
-                  selectbackground=[('readonly',FIELD)],selectforeground=[('readonly',WHITE)])
-        self.option_add('*TCombobox*Listbox.background',FIELD)
-        self.option_add('*TCombobox*Listbox.foreground',WHITE)
-        self.option_add('*TCombobox*Listbox.selectBackground','#386083')
+        theme.configure('TCombobox', padding=5, arrowsize=14, arrowcolor=GOLD, bordercolor=FIELD,
+                        darkcolor=FIELD, lightcolor=FIELD, background=FIELD)
+        theme.map('TCombobox', fieldbackground=[('readonly', FIELD)], foreground=[('readonly', WHITE)],
+                  selectbackground=[('readonly', FIELD)], selectforeground=[('readonly', WHITE)])
+        self.option_add('*TCombobox*Listbox.background', FIELD)
+        self.option_add('*TCombobox*Listbox.foreground', WHITE)
+        self.option_add('*TCombobox*Listbox.selectBackground', '#386083')
         self.art = Image.open(Path(__file__).with_name('sky.png')).convert('RGB')
         self.pool = ThreadPoolExecutor(1)
         self.busy = False
         self.undo = None
         self.note = ''
         self.valid = False
-        self.protocol('WM_DELETE_WINDOW',self.quit_app)
+        self._thumbs = []
+        self.protocol('WM_DELETE_WINDOW', self.quit_app)
         try:
             self.db = m.load()
-        except (ValueError,TypeError):
+        except (ValueError, TypeError):
             backup = m.CONFIG.with_suffix(f'.{time.time_ns()}.invalid')
             m.CONFIG.rename(backup)
             self.db = m.fresh()
@@ -70,13 +75,13 @@ class App(tk.Tk):
 
     def quit_app(self):
         if self.busy:
-            msg.showinfo('Session active','Close the game or wait for verification to finish.')
+            msg.showinfo('Session active', 'Close the game or wait for verification to finish.')
         else:
             self.pool.shutdown(False)
             self.destroy()
 
     def report_callback_exception(self, kind, error, trace):
-        logging.error('Action failed',exc_info=(kind,error,trace))
+        logging.error('Action failed', exc_info=(kind, error, trace))
         self.busy = False
         self.show(self.page)
         msg.showerror('Reforged', str(error), parent=self)
@@ -89,91 +94,112 @@ class App(tk.Tk):
         if self.busy:
             return
         self.page = page
+        self._thumbs = []
         for child in self.winfo_children():
             child.destroy()
-        nav = tk.Frame(self,bg=INK,height=64)
+        nav = tk.Frame(self, bg=INK, height=64)
         nav.pack(fill='x')
         nav.pack_propagate(False)
-        label(nav,'  ✧  ',34,GOLD,'Segoe UI Symbol').pack(side='left',padx=8)
-        label(nav,'v0.2.0',13,MUTED).pack(side='right',padx=24)
+        label(nav, '  ✧  ', 30, GOLD, 'Segoe UI Symbol').pack(side='left', padx=6)
+        label(nav, VERSION, 13, MUTED).pack(side='right', padx=20)
         for name in PAGES if self.db['paths'][0] else ['Setup']:
-            b = button(nav,name,lambda n=name:self.show(n))
-            b.configure(bg=INK,fg=GOLD if name==page else MUTED)
-            b.bind('<Leave>',lambda e:e.widget.configure(bg=INK))
-            b.pack(side='left',padx=3)
-            if name==page:
-                tk.Frame(b,bg=GOLD).place(relx=.15,rely=.97,relwidth=.7,height=2)
-        bar = tk.Frame(self,bg=INK,height=44)
-        bar.pack(side='bottom',fill='x')
+            b = button(nav, name, lambda n=name: self.show(n), padx=10)
+            b.configure(bg=INK, fg=GOLD if name == page else MUTED)
+            b.bind('<Leave>', lambda e: e.widget.configure(bg=INK))
+            b.pack(side='left', padx=2)
+            if name == page:
+                tk.Frame(b, bg=GOLD).place(relx=.15, rely=.97, relwidth=.7, height=2)
+        bar = tk.Frame(self, bg=INK, height=44)
+        bar.pack(side='bottom', fill='x')
         bar.pack_propagate(False)
         seconds = self.db['seconds']
-        label(bar,f"{seconds//3600}h {seconds//60%60:02}m   played",13,MUTED).pack(side='right',padx=24)
-        self.info = label(bar,self.note or ('●   Files verified' if self.valid else '◇   Files checked at launch'),14,GOLD)
-        self.info.pack(side='left',padx=26)
-        self.body = tk.Frame(self,bg=BG)
-        self.body.pack(fill='both',expand=True)
-        if page=='Home':
+        label(bar, f"{seconds//3600}h {seconds//60%60:02}m   played", 13, MUTED).pack(side='right', padx=24)
+        self.info = label(bar, self.note or ('●   Files verified' if self.valid else '◇   Files checked at launch'), 14, GOLD)
+        self.info.pack(side='left', padx=26)
+        self.body = tk.Frame(self, bg=BG)
+        self.body.pack(fill='both', expand=True)
+        if page == 'Home':
             self.home()
         else:
-            self.inner = tk.Frame(self.body,bg=BG)
-            self.inner.pack(fill='both',expand=True,padx=44,pady=20)
-            label(self.inner,page if page!='Setup' else 'Set up your game',32,WHITE,'Georgia').pack(anchor='w',pady=(0,12))
-            getattr(self,page.lower())()
+            self.inner = tk.Frame(self.body, bg=BG)
+            self.inner.pack(fill='both', expand=True, padx=44, pady=18)
+            label(self.inner, page if page != 'Setup' else 'Set up your game', 30, WHITE, 'Georgia').pack(anchor='w', pady=(0, 10))
+            getattr(self, page.lower())()
 
     @property
     def med(self):
         return mednafen.selected(self.db['paths'])
 
+    @property
+    def is_beetle(self):
+        return beetle.selected(self.db['paths'])
+
+    def active_card(self):
+        if self.is_beetle:
+            return beetle.card(m.DATA, self.db['paths'][0] or None)
+        return cards.Card(m.DATA, self.med)
+
     def home(self):
         p = self.profile
-        canvas = tk.Canvas(self.body,highlightthickness=0,bg=BG)
-        canvas.pack(fill='both',expand=True)
-        resume = not self.med and m.resumable(p)
+        canvas = tk.Canvas(self.body, highlightthickness=0, bg=BG)
+        canvas.pack(fill='both', expand=True)
+        resume = (not self.med and not self.is_beetle) and m.resumable(p)
         try:
             n = self.saves_found()
-        except (ValueError,OSError):
+        except (ValueError, OSError):
             n = 0
             self.info.configure(text='Card needs attention. Open Saves.')
-        play = button(canvas,'▶    Play',lambda:self.start(False),True)
-        cont = button(canvas,'Continue',lambda:self.start(resume,True))
+        play = button(canvas, '▶    Play', lambda: self.start(False), True)
+        cont = button(canvas, 'Continue', lambda: self.start(resume, True))
+
         def resize(e):
-            w,h = e.width,e.height
-            x,y = int(.075*w),int(.5*h)
+            w, h = e.width, e.height
+            x, y = int(.075 * w), int(.5 * h)
             canvas.delete('all')
-            self.photo = ImageTk.PhotoImage(ImageOps.fit(self.art,(w,h),centering=(.65,.5)))
-            canvas.create_image(0,0,image=self.photo,anchor='nw')
-            def line(dy,text,size,color=WHITE,font='Segoe UI'):
-                for offset,c in [(2,INK),(0,color)]:
-                    canvas.create_text(x+offset,y+dy+offset,text=text,anchor='w',font=(font,-size),fill=c)
-            line(-131,'T H E   G R A N S T R E A M   S A G A',16,GOLD,'Georgia')
-            line(-73,'REFORGED',min(84,w//14),WHITE,'Georgia')
-            canvas.create_line(x,y-12,x+320,y-12,fill=GOLD)
-            canvas.create_polygon(x+154,y-12,x+160,y-18,x+166,y-12,x+160,y-6,fill=GOLD)
-            aspect = '16:9' if 'wide' in p['features'] else '4:3'
-            line(22,"Mednafen    /    Native    ·    4:3" if self.med else f"{self.db['active'][:20]}    /    {p['preset']}    ·    {p['scale']}×    ·    {aspect}",17)
-            canvas.create_window(x,y+87,anchor='w',window=play,width=155,height=48)
+            self.photo = ImageTk.PhotoImage(ImageOps.fit(self.art, (w, h), centering=(.65, .5)))
+            canvas.create_image(0, 0, image=self.photo, anchor='nw')
+
+            def line(dy, text, size, color=WHITE, font='Segoe UI'):
+                for offset, c in [(2, INK), (0, color)]:
+                    canvas.create_text(x + offset, y + dy + offset, text=text, anchor='w', font=(font, -size), fill=c)
+
+            line(-131, 'T H E   G R A N S T R E A M   S A G A', 16, GOLD, 'Georgia')
+            line(-73, 'REFORGED', min(84, w // 14), WHITE, 'Georgia')
+            canvas.create_line(x, y - 12, x + 320, y - 12, fill=GOLD)
+            canvas.create_polygon(x + 154, y - 12, x + 160, y - 18, x + 166, y - 12, x + 160, y - 6, fill=GOLD)
+            if self.med:
+                subtitle = f"Mednafen   /   {p['med_preset']}  ·  {p['med_scale']}×  ·  {p['difficulty']}"
+            elif self.is_beetle:
+                subtitle = f"Beetle PSX HW   /   {p['beetle_preset']}  ·  {p['beetle_scale']}  ·  {p['beetle_driver'].upper()}  ·  {p['difficulty']}"
+            else:
+                aspect = '16:9' if 'wide' in p['features'] else '4:3'
+                subtitle = f"{self.db['active'][:18]}   /   {p['preset']}  ·  {p['scale']}×  ·  {aspect}  ·  {p['difficulty']}"
+            line(22, subtitle, 17)
+            canvas.create_window(x, y + 87, anchor='w', window=play, width=155, height=48)
             if n or resume:
-                canvas.create_window(x+165,y+87,anchor='w',window=cont,width=155,height=48)
-                line(142,'Continue from last exit' if resume else 'Continue via Data Load at the title screen',14)
-        canvas.bind('<Configure>',resize)
+                canvas.create_window(x + 165, y + 87, anchor='w', window=cont, width=155, height=48)
+                line(142, 'Continue from last exit' if resume else 'Continue via Data Load at the title screen', 14)
+
+        canvas.bind('<Configure>', resize)
         play.focus_set()
 
-    def row(self,text=''):
-        r = tk.Frame(self.inner,bg=PANEL)
-        r.pack(fill='x',pady=3,ipady=4)
+    def row(self, text=''):
+        r = tk.Frame(self.inner, bg=PANEL)
+        r.pack(fill='x', pady=3, ipady=3)
         if text:
-            label(r,text).pack(side='left',padx=16,pady=5)
+            label(r, text).pack(side='left', padx=14, pady=4)
         return r
 
-    def hint(self,text):
-        label(self.inner,text,14,MUTED).pack(anchor='w',pady=6)
+    def hint(self, text):
+        label(self.inner, text, 13, MUTED).pack(anchor='w', pady=4)
 
-    def actions(self,*items):
-        r=self.row()
-        for i,(text,fn) in enumerate(items):
-            button(r,text,fn,i==0).pack(side='left',padx=(8,0))
+    def actions(self, *items):
+        r = self.row()
+        for i, (text, fn) in enumerate(items):
+            button(r, text, fn, i == 0).pack(side='left', padx=(8, 0))
+        return r
 
-    def apply(self,new):
+    def apply(self, new):
         m.check(new)
         self.undo = deepcopy(self.db)
         self.db['profiles'][self.db['active']] = new
@@ -181,313 +207,795 @@ class App(tk.Tk):
 
     def persist(self):
         m.save(self.db)
-        self.note = 'Saved   ·   '+self.db['active']
+        self.note = 'Saved   ·   ' + self.db['active']
         self.show(self.page)
 
-    def change(self,key,value):
-        p=deepcopy(self.profile)
-        if key=='preset':
-            m.preset(p,value)
-        elif key in m.FEATURES:
-            if key=='wide' and value and not launch.wide_available(m.DATA):
-                raise ValueError('This experimental camera needs the verified local patch. See patches/README.md.')
-            flags=set(p['features'])
+    def change(self, key, value):
+        p = deepcopy(self.profile)
+        if key == 'preset':
+            m.preset(p, value)
+        elif key == 'med_preset':
+            m.med_preset(p, value)
+        elif key == 'beetle_preset':
+            m.beetle_preset(p, value)
+        elif key == 'difficulty':
+            diff.apply_preset(p, value)
+        elif key in diff.CHALLENGES:
+            active = set(p['challenges'])
             if value:
-                flags.update(m.FEATURES[key].get('requires',[]))
+                active.update(diff.CHALLENGES[key].get('requires', []))
+                active.add(key)
+                if 'no_states' in active or 'ironman' in active:
+                    p['states'] = False
+                    p['auto'] = False
+            else:
+                active.discard(key)
+                active = {k for k in active if key not in diff.CHALLENGES[k].get('requires', [])}
+            p.update(challenges=sorted(active), difficulty='Custom')
+        elif key in m.FEATURES:
+            if key == 'wide' and value and not launch.wide_available(m.DATA):
+                raise ValueError('This experimental camera needs the verified local patch. See patches/README.md.')
+            flags = set(p['features'])
+            if value:
+                flags.update(m.FEATURES[key].get('requires', []))
                 flags.add(key)
             else:
                 flags.discard(key)
-                flags={k for k in flags if key not in m.FEATURES[k].get('requires',[])}
-            p.update(features=sorted(flags),preset='Custom')
+                flags = {k for k in flags if key not in m.FEATURES[k].get('requires', [])}
+            p.update(features=sorted(flags), preset='Custom')
         else:
-            p[key]=value
-            if key in ('scale','filter','color'):
-                p['preset']='Custom'
+            p[key] = value
+            if key in ('scale', 'filter', 'color'):
+                p['preset'] = 'Custom'
+            elif key in ('med_shader', 'med_scale', 'med_scanlines', 'med_stretch', 'med_videoip'):
+                p['med_preset'] = 'Custom'
+            elif key in ('beetle_scale', 'beetle_filter', 'beetle_dither', 'beetle_msaa', 'beetle_pgxp',
+                         'beetle_pgxp_tex', 'beetle_wide', 'beetle_cpu'):
+                p['beetle_preset'] = 'Custom'
         self.apply(p)
 
-    def choice(self,row,key):
-        choices=m.CHOICES[key]
-        combo=ttk.Combobox(row,values=choices,state='readonly',width=19,font=('Segoe UI',-14))
+    def choice(self, row, key, width=18, display=None):
+        choices = m.CHOICES[key]
+        labels = [display(v) for v in choices] if display else choices
+        combo = ttk.Combobox(row, values=labels, state='readonly', width=width, font=('Segoe UI', -14))
         combo.current(choices.index(self.profile[key]))
-        combo.pack(side='left',padx=10,pady=4)
-        combo.bind('<<ComboboxSelected>>',lambda e:self.change(key,choices[combo.current()]))
+        combo.pack(side='left', padx=8, pady=4)
+        combo.bind('<<ComboboxSelected>>', lambda e: self.change(key, choices[combo.current()]))
+        return combo
 
-    def switches(self,r,items):
-        for key,name in items:
-            active = key in self.profile['features'] if key in m.FEATURES else self.profile[key]
-            button(r,('✓  ' if active else '○  ')+name,
-                   lambda k=key,v=active:self.change(k,not v),active).pack(side='left',padx=(8,0))
+    def switches(self, r, items):
+        for key, name in items:
+            if key in m.FEATURES:
+                active = key in self.profile['features']
+            elif key in diff.CHALLENGES:
+                active = key in self.profile['challenges']
+            elif key == 'med_videoip':
+                active = bool(self.profile['med_videoip'])
+            else:
+                active = self.profile[key]
+            target = (0 if active else 1) if key == 'med_videoip' else (not active)
+            button(r, ('✓  ' if active else '○  ') + name,
+                   lambda k=key, v=target: self.change(k, v), active, padx=10).pack(side='left', padx=(6, 0))
 
     def graphics(self):
         if self.med:
-            self.hint('Mednafen   /   Native PlayStation rendering   •   4:3   •   960 × 720 window')
-            self.switches(self.row(),[('fullscreen','Fullscreen')])
-            self.hint('PGXP, higher internal resolutions and shaders require the optional DuckStation backend.')
-            self.actions(('Change backend',lambda:self.show('Setup')),('Undo',self.rollback))
+            r = self.row()
+            for k in [*mednafen.MED_PRESETS, 'Custom']:
+                button(r, k, lambda name=k: self.change('med_preset', name),
+                       self.profile['med_preset'] == k, width=11, padx=8).pack(side='left', padx=5)
+            self.hint('Shader                         Scale             Scanlines          Stretch / Aspect')
+            r = self.row()
+            self.choice(r, 'med_shader', width=14)
+            self.choice(r, 'med_scale', width=7, display=lambda v: f'{v}×')
+            self.choice(r, 'med_scanlines', width=9, display=lambda v: f'{v}%' if v else 'Off')
+            self.choice(r, 'med_stretch', width=13)
+            self.switches(self.row('Display'), [('fullscreen', 'Fullscreen'), ('med_videoip', 'Bilinear filter')])
+            self.hint('Mednafen renders with open-source OpenGL shaders: goat (CRT), sabr (smooth), autoipsharper (crisp).')
+            self.actions(('Restore defaults', self.defaults), ('Undo', self.rollback), ('Change backend', lambda: self.show('Setup')))
             return
-        r=self.row()
-        for k in [*m.PRESETS,'Custom']:
-            button(r,k,lambda name=k:self.change('preset',name),self.profile['preset']==k,14).pack(side='left',padx=6)
+        if self.is_beetle:
+            r = self.row()
+            for k in [*beetle.BEETLE_PRESETS, 'Custom']:
+                button(r, k, lambda name=k: self.change('beetle_preset', name),
+                       self.profile['beetle_preset'] == k, width=11, padx=8).pack(side='left', padx=5)
+            self.hint('Scale              Filter             Dither                  MSAA         Driver')
+            r = self.row()
+            self.choice(r, 'beetle_scale', width=10)
+            self.choice(r, 'beetle_filter', width=9)
+            self.choice(r, 'beetle_dither', width=15)
+            self.choice(r, 'beetle_msaa', width=5)
+            self.choice(r, 'beetle_driver', width=7)
+            r = self.row('PGXP & CPU')
+            self.choice(r, 'beetle_pgxp', width=13)
+            self.switches(r, [('beetle_pgxp_tex', 'PGXP textures')])
+            label(r, 'CPU:', 13, MUTED).pack(side='left', padx=(8, 0))
+            self.choice(r, 'beetle_cpu', width=11)
+            self.switches(self.row('Display'), [
+                ('fullscreen', 'Fullscreen'), ('beetle_wide', 'Widescreen 16:9'),
+                ('fast_boot', 'Skip BIOS'), ('stats', 'FPS overlay'),
+            ])
+            self.actions(('Restore defaults', self.defaults), ('Undo', self.rollback), ('Change backend', lambda: self.show('Setup')))
+            return
+        r = self.row()
+        for k in [*m.PRESETS, 'Custom']:
+            button(r, k, lambda name=k: self.change('preset', name), self.profile['preset'] == k, 14).pack(side='left', padx=6)
         self.hint('Internal scale                              Texture filtering                            Dithering / color')
-        r=self.row()
-        for k in ['scale','filter','color']:
-            self.choice(r,k)
-        for group in ['stable','experimental']:
-            r=self.row(group.capitalize())
-            self.switches(r,[(k,f['label']) for k,f in m.FEATURES.items() if f['status']==group])
+        r = self.row()
+        for k in ['scale', 'filter', 'color']:
+            self.choice(r, k)
+        for group in ['stable', 'experimental']:
+            r = self.row(group.capitalize())
+            self.switches(r, [(k, f['label']) for k, f in m.FEATURES.items() if f['status'] == group])
         self.hint('Wide camera requires a local patch. Menus and HUD stretch. Choose a preset to reset enhancements.')
-        self.switches(self.row(),[('fullscreen','Borderless fullscreen'),('stats','Performance overlay')])
-        self.actions(('Restore defaults',self.defaults),('Undo last change',self.rollback))
+        self.switches(self.row(), [('fullscreen', 'Borderless fullscreen'), ('stats', 'Performance overlay')])
+        self.actions(('Restore defaults', self.defaults), ('Undo last change', self.rollback))
+
+    def difficulty(self):
+        p = self.profile
+        r = self.row()
+        for k in [*diff.DIFFICULTY_PRESETS, 'Custom']:
+            button(r, k, lambda name=k: self.change('difficulty', name),
+                   p['difficulty'] == k, width=12, padx=10).pack(side='left', padx=5)
+        summary = (diff.DIFFICULTY_PRESETS[p['difficulty']]['summary']
+                   if p['difficulty'] in diff.DIFFICULTY_PRESETS
+                   else 'Custom mix of challenge rules and GameShark balance codes.')
+        self.hint(summary)
+        r = self.row('Challenges')
+        self.switches(r, [(k, v['label']) for k, v in diff.CHALLENGES.items()])
+        mods_n = len(p['gameplay_mods'])
+        active_n = len(diff.active_cheats(p))
+        total_n = len(p['custom_cheats'])
+        r = self.row(f'Balance & QoL mods: {mods_n} active   ·   Custom codes: {active_n}/{total_n}')
+        button(r, 'Manage cheats…', self.open_cheats).pack(side='right', padx=(4, 10))
+        button(r, 'Balance & QoL mods…', self.open_modifiers, True).pack(side='right', padx=4)
+        cheat_note = (
+            'Beetle PSX HW compiles all active GameShark codes (including D0/E0 conditionals) into auto-loaded .cht files.'
+            if self.is_beetle else
+            'Mednafen compiles active 30/80 GameShark codes automatically into cheats/psx.cht (toggle in-game: Alt + T).'
+        )
+        self.hint(cheat_note)
+        self.actions(('Reset to Standard', lambda: self.change('difficulty', 'Standard')), ('Undo', self.rollback))
+
+    def open_modifiers(self):
+        win = tk.Toplevel(self)
+        win.title('In-Game Balance & QoL Modifiers (SLUS-00597)')
+        win.geometry('680x460')
+        win.configure(bg=BG)
+        win.transient(self)
+        win.grab_set()
+
+        frame = tk.Frame(win, bg=BG)
+        frame.pack(fill='both', expand=True, padx=20, pady=14)
+        label(frame, 'In-Game Balance & QoL Modifiers', 22, WHITE, 'Georgia').pack(anchor='w', pady=(0, 4))
+        label(frame, 'Experimental SLUS-00597 RAM mods compiled to Mednafen psx.cht or Beetle PSX .cht. Never modifies your disc.', 12, MUTED).pack(anchor='w', pady=(0, 10))
+
+        box = tk.Frame(frame, bg=PANEL)
+        box.pack(fill='both', expand=True, pady=(0, 10))
+
+        def refresh():
+            for w in box.winfo_children():
+                w.destroy()
+            active = set(self.profile['gameplay_mods'])
+            for key, spec in diff.MODIFIERS.items():
+                on = key in active
+                r = tk.Frame(box, bg=PANEL)
+                r.pack(fill='x', padx=10, pady=5)
+                tag = 'DIFF' if spec['kind'] == 'difficulty' else 'QOL'
+                button(r, ('✓  ' if on else '○  ') + spec['label'], lambda k=key, v=not on: toggle(k, v), on, padx=8).pack(side='left')
+                label(r, f"[{tag}] {spec['note'][:56]}", 12, MUTED).pack(side='left', padx=8)
+
+        def toggle(key, enable):
+            p = deepcopy(self.profile)
+            active = set(p['gameplay_mods'])
+            if enable:
+                conflicts = set(diff.MODIFIERS[key].get('conflicts', []))
+                if conflicts & set(p['challenges']):
+                    raise ValueError(f"{diff.MODIFIERS[key]['label']} conflicts with an active challenge.")
+                active -= conflicts
+                active.add(key)
+            else:
+                active.discard(key)
+            p['gameplay_mods'] = sorted(active)
+            p['difficulty'] = 'Custom'
+            self.apply(p)
+            refresh()
+
+        refresh()
+        button(frame, 'Close', win.destroy).pack(anchor='e')
+
+    def open_cheats(self):
+        win = tk.Toplevel(self)
+        win.title('GameShark & Balance Cheats')
+        win.geometry('680x440')
+        win.configure(bg=BG)
+        win.transient(self)
+        win.grab_set()
+
+        frame = tk.Frame(win, bg=BG)
+        frame.pack(fill='both', expand=True, padx=20, pady=16)
+        label(frame, 'Profile GameShark Codes', 22, WHITE, 'Georgia').pack(anchor='w', pady=(0, 6))
+        label(frame, 'Use 8-bit (30xxxxxx 00yy) or 16-bit (80xxxxxx yyyy) PS1 GameShark codes.', 13, MUTED).pack(anchor='w', pady=(0, 10))
+
+        list_frame = tk.Frame(frame, bg=PANEL)
+        list_frame.pack(fill='both', expand=True, pady=(0, 10))
+
+        def refresh():
+            for w in list_frame.winfo_children():
+                w.destroy()
+            cheats = self.profile['custom_cheats']
+            if not cheats:
+                label(list_frame, 'No custom cheats added yet. Click "Add code" below.', 14, MUTED).pack(padx=14, pady=14)
+                return
+            for idx, item in enumerate(cheats):
+                r = tk.Frame(list_frame, bg=PANEL)
+                r.pack(fill='x', padx=8, pady=3)
+                state = '✓ ' if item['enabled'] else '○ '
+                button(r, state + item['name'][:30], lambda i=idx: toggle(i), item['enabled'], padx=8).pack(side='left')
+                preview = item['code'].replace('\n', ' + ')[:28]
+                label(r, preview, 12, MUTED, 'Consolas').pack(side='left', padx=10)
+                button(r, 'Remove', lambda i=idx: remove(i), padx=8).pack(side='right')
+
+        def toggle(idx):
+            p = deepcopy(self.profile)
+            p['custom_cheats'][idx]['enabled'] = not p['custom_cheats'][idx]['enabled']
+            p['difficulty'] = 'Custom'
+            self.apply(p)
+            refresh()
+
+        def remove(idx):
+            p = deepcopy(self.profile)
+            del p['custom_cheats'][idx]
+            self.apply(p)
+            refresh()
+
+        def add_code():
+            name = simpledialog.askstring('Cheat name', 'Short name (e.g. Hard Mode: Half Defense)', parent=win)
+            if not name:
+                return
+            code = simpledialog.askstring('GameShark code', 'Enter PS1 code (e.g. 8009A5D4 0064, separate lines with +)', parent=win)
+            if not code:
+                return
+            diff.parse_gameshark(code)
+            p = deepcopy(self.profile)
+            p['custom_cheats'].append(dict(name=name.strip(), code=code.strip(), enabled=True))
+            p['difficulty'] = 'Custom'
+            self.apply(p)
+            refresh()
+
+        refresh()
+        bar = tk.Frame(frame, bg=BG)
+        bar.pack(fill='x')
+        button(bar, 'Add code', add_code, True).pack(side='left')
+        button(bar, 'Close', win.destroy).pack(side='right')
 
     def controls(self):
+        challenges = set(self.profile['challenges'])
         if self.med:
-            self.choice(self.row('Fast-forward multiplier'),'speed')
-            self.hint('Initial layout   /   Enter for Start, arrows to move, K / L / J / I for Cross / Circle / Square / Triangle')
-            self.hint('Backspace   Select      •      Q / E   L1 / R1      •      1 / 3   L2 / R2')
-            self.hint('Alt + Shift + 1   Configure controller port 1 in game. Follow the prompts for each button.')
-            self.hint('F9   Screenshot      •      Alt + Enter   Fullscreen      •      F12   Exit      •      Grave key   Fast-forward')
-            self.hint('Mednafen saves remaps in its own configuration. Automatic DualSense mapping uses DuckStation.')
+            r = self.row('Fast-forward multiplier')
+            self.choice(r, 'speed', width=8, display=lambda v: f'{v}×')
+            if 'no_ff' in challenges or 'ironman' in challenges:
+                label(r, 'Locked to 1× by active challenge', 13, GOLD).pack(side='left', padx=10)
+            self.actions(('Edit keyboard bindings…', self.open_keybinds), ('Reset bindings', self.reset_med_keys))
+            b = mednafen.read_bindings(mednafen.config_path(self.db['paths'][2]))
+            k = mednafen.key_label
+            self.hint(f"Move: {k(b['up'])}/{k(b['down'])}/{k(b['left'])}/{k(b['right'])}   •   "
+                      f"Cross/Circle/Square/Tri: {k(b['cross'])}/{k(b['circle'])}/{k(b['square'])}/{k(b['triangle'])}")
+            self.hint(f"Start/Select: {k(b['start'])}/{k(b['select'])}   •   "
+                      f"L1/R1/L2/R2: {k(b['l1'])}/{k(b['r1'])}/{k(b['l2'])}/{k(b['r2'])}")
+            self.hint('Alt + Shift + 1   Configure gamepad in game      •      Alt + T   Toggle cheats')
+            self.hint('F9   Screenshot      •      Alt + Enter   Fullscreen      •      F12   Exit      •      Grave   Fast-forward')
             return
-        self.choice(self.row('Player 1   ·   Digital pad'),'pad')
-        self.choice(self.row('Fast-forward multiplier'),'speed')
-        self.switches(self.row(),[('inputs','Input overlay'),('mouse','Mouse shortcuts')])
-        self.switches(self.row(),[('states','F1 load / F2 save state'),('auto','Resume on supported exits')])
+        if self.is_beetle:
+            r = self.row('Fast-forward multiplier')
+            self.choice(r, 'speed', width=8, display=lambda v: f'{v}×')
+            if 'no_ff' in challenges or 'ironman' in challenges:
+                label(r, 'Locked to 1× by active challenge', 13, GOLD).pack(side='left', padx=10)
+            self.switches(self.row('QoL & States'), [('analog_dpad', 'Left analog → D-pad'), ('states', 'F1 load / F2 save state')])
+            self.hint('Enter   Start     •     Backspace   Select     •     Arrows   D-pad     •     K / L / J / I   Cross / Circle / Square / Triangle')
+            self.hint('Q / E   L1 / R1      •      1 / 3   L2 / R2      •      Controllers auto-configure via RetroArch')
+            self.hint('F5   Pause      •      F6 / ~   Fast-forward      •      F10   Screenshot      •      F11   Fullscreen      •      F12   Exit')
+            return
+        self.choice(self.row('Player 1   ·   Digital pad'), 'pad')
+        self.choice(self.row('Fast-forward multiplier'), 'speed')
+        self.switches(self.row(), [('inputs', 'Input overlay'), ('mouse', 'Mouse shortcuts')])
+        self.switches(self.row(), [('states', 'F1 load / F2 save state'), ('auto', 'Resume on supported exits')])
         self.hint('Enter or Space   Start     •     Backspace   Select     •     Arrows   D-pad     •     K / L / J / I   Cross / Circle / Square / Triangle')
         self.hint('Q / E   L1 / R1      •      1 / 3   L2 / R2      •      DualSense Options   Start      •      Create   Select')
         self.hint('F5   Pause      •      F6   Fast-forward      •      F10   Screenshot      •      F11   Fullscreen')
         self.hint('Mouse left / middle / right   Cross / Start / Down     •     Wheel   Move     •     Save at crystals for lasting progress.')
+
+    def reset_med_keys(self):
+        cfg = mednafen.config_path(self.db['paths'][2])
+        mednafen.write_bindings(mednafen.DEFAULT_KEYS, cfg)
+        self.note = 'Mednafen keyboard bindings reset to defaults'
+        self.show('Controls')
+
+    def open_keybinds(self):
+        cfg = mednafen.config_path(self.db['paths'][2])
+        bindings = mednafen.read_bindings(cfg)
+        win = tk.Toplevel(self)
+        win.title('Mednafen Keyboard Bindings')
+        win.geometry('540x520')
+        win.configure(bg=BG)
+        win.transient(self)
+        win.grab_set()
+
+        frame = tk.Frame(win, bg=BG)
+        frame.pack(fill='both', expand=True, padx=20, pady=14)
+        label(frame, 'Keyboard Bindings', 22, WHITE, 'Georgia').pack(anchor='w', pady=(0, 4))
+        status = label(frame, 'Click a button, then press the new key on your keyboard.', 13, GOLD)
+        status.pack(anchor='w', pady=(0, 8))
+
+        grid = tk.Frame(frame, bg=BG)
+        grid.pack(fill='both', expand=True)
+        waiting = {'btn': None}
+        widgets = {}
+
+        def start_capture(key_name, title):
+            waiting['btn'] = key_name
+            status.configure(text=f'Press a key for {title} (Esc to cancel)…')
+
+        for idx, (key_name, title) in enumerate(mednafen.BUTTON_ORDER):
+            col = idx // 7
+            row_i = idx % 7
+            cell = tk.Frame(grid, bg=PANEL)
+            cell.grid(row=row_i, column=col, sticky='ew', padx=4, pady=3)
+            grid.columnconfigure(col, weight=1)
+            label(cell, title, 13, WHITE).pack(side='left', padx=8, pady=4)
+            btn = button(cell, mednafen.key_label(bindings[key_name]),
+                         lambda k=key_name, t=title: start_capture(k, t), padx=8)
+            btn.pack(side='right', padx=6, pady=2)
+            widgets[key_name] = btn
+
+        def on_key(event):
+            target = waiting['btn']
+            if not target:
+                return
+            sym = event.keysym.lower()
+            if sym == 'escape':
+                waiting['btn'] = None
+                status.configure(text='Cancelled.')
+                return
+            code = mednafen.TK_TO_SDL.get(sym)
+            if code is None:
+                status.configure(text=f'Unsupported key: {event.keysym}. Try letters, arrows, numbers, Enter, Space, Shift.')
+                return
+            bindings[target] = code
+            widgets[target].configure(text=mednafen.key_label(code))
+            waiting['btn'] = None
+            status.configure(text=f'Bound {target} to {mednafen.key_label(code)}.')
+
+        win.bind('<Key>', on_key)
+
+        def save_and_close():
+            mednafen.write_bindings(bindings, cfg)
+            self.note = 'Mednafen keyboard bindings saved'
+            win.destroy()
+            self.show('Controls')
+
+        bar = tk.Frame(frame, bg=BG)
+        bar.pack(fill='x', pady=(10, 0))
+        button(bar, 'Save bindings', save_and_close, True).pack(side='left')
+        button(bar, 'Cancel', win.destroy).pack(side='right')
 
     def defaults(self):
         self.apply(deepcopy(m.DEFAULT))
 
     def rollback(self):
         if self.undo:
-            self.db['profiles']=self.undo['profiles']
-            self.db['active']=self.undo['active']
-            self.db['recent']=self.undo['recent']
-            self.undo=None
+            self.db['profiles'] = self.undo['profiles']
+            self.db['active'] = self.undo['active']
+            self.db['recent'] = self.undo['recent']
+            self.undo = None
             self.persist()
         else:
             self.info.configure(text='No profile change to undo this session.')
 
     def setup(self):
         self.hint('Choose a backend and your own US disc and BIOS. Each backend uses a separate memory card.')
-        def backend(med):
-            self.paths[1].set('' if med else str(launch.APP/'DuckStation/bios/ps-22a.bin'))
-            self.paths[2].set(str(mednafen.PROGRAM if med else launch.APP/'Programs/DuckStation'/launch.EXE))
-        self.actions(('Mednafen  +  SCPH-5501',lambda:backend(True)),('DuckStation  +  ps-22a',lambda:backend(False)))
-        self.paths=[]
-        for title,path,pattern in zip(['USA disc sheet','PlayStation BIOS','Emulator executable'],self.db['paths'],['*.cue','*.bin','*.exe']):
+
+        def backend(kind):
+            if kind == 'mednafen':
+                self.paths[1].set('')
+                self.paths[2].set(str(mednafen.PROGRAM))
+            elif kind == 'beetle':
+                self.paths[1].set('')
+                self.paths[2].set(str(beetle.PROGRAM))
+            else:
+                self.paths[1].set(str(launch.APP / 'DuckStation/bios/ps-22a.bin'))
+                self.paths[2].set(str(launch.APP / 'Programs/DuckStation' / launch.EXE))
+
+        self.actions(('Mednafen (Authentic)', lambda: backend('mednafen')),
+                     ('Beetle PSX HW (Open-Source HD)', lambda: backend('beetle')),
+                     ('DuckStation (Legacy)', lambda: backend('duckstation')))
+        self.paths = []
+        for title, path, pattern in zip(['USA disc sheet', 'PlayStation BIOS', 'Emulator executable'],
+                                        self.db['paths'], ['*.cue', '*.bin', '*.exe']):
             self.hint(title)
-            r=self.row()
-            v=tk.StringVar(value=path)
+            r = self.row()
+            v = tk.StringVar(value=path)
             self.paths.append(v)
-            def browse(var=v,ext=pattern):
-                name=files.askopenfilename(filetypes=[('Select file',ext)])
+
+            def browse(var=v, ext=pattern):
+                name = files.askopenfilename(filetypes=[('Select file', ext)])
                 if name:
                     var.set(name)
-            button(r,'Browse',browse).pack(side='right',padx=8)
-            tk.Entry(r,textvariable=v,font=('Segoe UI',-15),bg=PANEL,fg=WHITE,insertbackground=WHITE,
-                     relief='flat').pack(fill='x',expand=True,side='left',padx=12)
-        self.actions(('Verify and finish',lambda:self.validate_files([v.get().strip().strip('"') for v in self.paths])))
 
-    def validate_files(self,paths):
+            button(r, 'Browse', browse).pack(side='right', padx=8)
+            tk.Entry(r, textvariable=v, font=('Segoe UI', -15), bg=PANEL, fg=WHITE, insertbackground=WHITE,
+                     relief='flat').pack(fill='x', expand=True, side='left', padx=12)
+        self.actions(('Verify and finish', lambda: self.validate_files([v.get().strip().strip('"') for v in self.paths])))
+
+    def validate_files(self, paths):
         def done(result):
-            self.db['paths']=[str(result[i]) for i in (1,2,0)]
+            self.db['paths'] = [str(result[i]) for i in (1, 2, 0)]
             m.save(self.db)
-            self.valid=True
-            self.note='Verified   ·   SLUS-00597   /   BIOS   /   DuckStation'
+            self.valid = True
+            backend_name = {'mednafen': 'Mednafen', 'beetle': 'Beetle PSX HW', 'duckstation': 'DuckStation'}[m.backend_of(self.db['paths'])]
+            self.note = f'Verified   ·   SLUS-00597   /   BIOS   /   {backend_name}'
             self.show('Home')
-        self.worker(lambda:m.verify(paths),done,'Checking files…')
 
-    def worker(self,fn,done,status):
-        self.busy=True
+        self.worker(lambda: m.verify(paths), done, 'Checking files…')
+
+    def worker(self, fn, done, status):
+        self.busy = True
         self.info.configure(text=status)
         self.body.pack_forget()
-        wait=label(self,status,24,GOLD,'Georgia')
+        wait = label(self, status, 24, GOLD, 'Georgia')
         wait.pack(expand=True)
         for b in self.winfo_children()[0].winfo_children():
-            if isinstance(b,tk.Button):
+            if isinstance(b, tk.Button):
                 b.configure(state='disabled')
-        task=self.pool.submit(fn)
+        task = self.pool.submit(fn)
+
         def poll():
             if not task.done():
-                self.after(150,poll)
+                self.after(150, poll)
                 return
-            self.busy=False
+            self.busy = False
             wait.destroy()
             try:
-                result=task.result()
+                result = task.result()
             except Exception:
-                self.valid=False
-                self.note='Check your files and settings in Diagnostics.'
-                if self.page=='Setup':
-                    self.body.pack(fill='both',expand=True)
+                self.valid = False
+                self.note = 'Check your files and settings in Diagnostics.'
+                if self.page == 'Setup':
+                    self.body.pack(fill='both', expand=True)
                     for b in self.winfo_children()[0].winfo_children():
-                        if isinstance(b,tk.Button):
+                        if isinstance(b, tk.Button):
                             b.configure(state='normal')
                     self.info.configure(text='Verification failed. Check the selected files.')
                     try:
                         task.result()
                     except Exception as error:
                         logging.exception('Setup')
-                        msg.showerror('Verification failed',str(error))
+                        msg.showerror('Verification failed', str(error))
                     return
                 raise
             done(result)
-        self.after(100,poll)
 
-    def start(self,resume,continuing=False):
+        self.after(100, poll)
+
+    def start(self, resume, continuing=False):
+        if 'single_slot' in self.profile['challenges']:
+            try:
+                used = self.saves_found()
+            except (ValueError, OSError):
+                used = 0
+            if used > 1 and not msg.askyesno(
+                'One-slot challenge',
+                f'Your memory card currently has {used} occupied slots. Continue anyway?'
+            ):
+                return
         if continuing and not resume:
-            msg.showinfo('Continue from memory card','Press Start at the title, choose Data Load and select your saved slot.')
+            msg.showinfo('Continue from memory card', 'Press Start at the title, choose Data Load and select your saved slot.')
+
         def done(seconds):
-            self.db['seconds']+=seconds
+            self.db['seconds'] += seconds
             self.touch()
             m.save(self.db)
-            self.valid=True
-            self.note=f'Session complete   ·   {seconds//60}m {seconds%60}s'
-            logging.info('Session finished in %ds',seconds)
+            self.valid = True
+            self.note = f'Session complete   ·   {seconds//60}m {seconds%60}s'
+            logging.info('Session finished in %ds', seconds)
             self.show('Home')
-        logging.info('Launch %s resume=%s',self.profile['preset'],resume)
-        self.worker(lambda:m.run(self.db['paths'],self.profile,resume),done,
+
+        logging.info('Launch %s difficulty=%s resume=%s', self.profile['preset'], self.profile['difficulty'], resume)
+        self.worker(lambda: m.run(self.db['paths'], self.profile, resume), done,
                     'Checking files and running the game…')
 
     def saves_found(self):
-        card=cards.Card(m.DATA,self.med)
+        card = self.active_card()
         return cards.count(cards.read(card.path)) if card.path.exists() else 0
 
-    def folder(self,name):
-        path=m.DATA/name
-        path.mkdir(parents=True,exist_ok=True)
+    def folder(self, name):
+        path = m.DATA / name
+        path.mkdir(parents=True, exist_ok=True)
         os.startfile(path)
 
     def saves(self):
+        limit = self.profile['backup_limit']
+        ret = f'keep last {limit}' if limit else 'unlimited'
         try:
-            self.hint(f'{self.saves_found()} of 15 blocks in use    •    Shared within this backend    •    Automatic backup before each launch')
-        except (ValueError,OSError) as error:
+            self.hint(f'{self.saves_found()} of 15 slots in use   •   Backup retention: {ret}   •   Auto-backup on launch')
+        except (ValueError, OSError) as error:
             self.hint(str(error))
-        self.actions(('Back up now',lambda:self.manage('backup')),('Export card',lambda:self.manage('export')),
-                     ('Import card',lambda:self.manage('restore')))
-        self.hint('Import replaces the whole card. Reforged backs up the current card first. Use Data Load after import.')
-        self.actions(('Open backups',lambda:self.folder('backups')),('Memory cards',lambda:self.folder('medcards' if self.med else 'memcards')))
-        shots=sorted((m.DATA/'screenshots').glob('*.png'),key=lambda f:f.stat().st_mtime,reverse=True)
-        self.hint(f'Screenshots   /   {len(shots)} PNG files   •   Press F{9 if self.med else 10} during play')
-        self.actions(('Open screenshots',lambda:self.folder('screenshots')))
-        for shot in shots[:3]:
-            button(self.inner,shot.name[:80],lambda f=shot:os.startfile(f)).pack(anchor='w',pady=2)
+        self.actions(('Manage slots…', self.open_slots), ('Backup history…', self.open_backups),
+                     ('Back up now', lambda: self.manage('backup')))
+        r = self.actions(('Export card', lambda: self.manage('export')), ('Import card', lambda: self.manage('restore')))
+        label(r, 'Keep backups:', 13, MUTED).pack(side='left', padx=(14, 0))
+        self.choice(r, 'backup_limit', width=10, display=lambda v: str(v) if v else 'Unlimited')
+        shots = sorted((m.DATA / 'screenshots').glob('*.png'), key=lambda f: f.stat().st_mtime, reverse=True)
+        card_folder = 'beetlecards' if self.is_beetle else ('medcards' if self.med else 'memcards')
+        self.actions(('Open backups', lambda: self.folder('backups')),
+                     ('Memory cards', lambda: self.folder(card_folder)),
+                     ('Open screenshots', lambda: self.folder('screenshots')),
+                     (f'Gallery ({len(shots)})', lambda: self.open_gallery(shots)))
+        if shots:
+            strip = tk.Frame(self.inner, bg=BG)
+            strip.pack(fill='x', pady=(6, 0))
+            for shot in shots[:4]:
+                try:
+                    img = ImageOps.fit(Image.open(shot).convert('RGB'), (116, 82))
+                    photo = ImageTk.PhotoImage(img)
+                    self._thumbs.append(photo)
+                    b = tk.Button(strip, image=photo, command=lambda f=shot: os.startfile(f),
+                                  bg=PANEL, relief='flat', cursor='hand2', bd=1)
+                    b.pack(side='left', padx=(0, 8))
+                except OSError:
+                    continue
+        else:
+            self.hint(f'No screenshots yet   •   Press F{9 if self.med else 10} during play to capture.')
 
-    def manage(self,mode):
-        card=cards.Card(m.DATA,self.med)
+    def open_slots(self):
+        card = self.active_card()
+        win = tk.Toplevel(self)
+        win.title('Per-Slot Memory Card Manager')
+        win.geometry('640x480')
+        win.configure(bg=BG)
+        win.transient(self)
+        win.grab_set()
+
+        frame = tk.Frame(win, bg=BG)
+        frame.pack(fill='both', expand=True, padx=20, pady=14)
+        label(frame, 'Memory Card Slots (1–15)', 22, WHITE, 'Georgia').pack(anchor='w', pady=(0, 6))
+        box = tk.Frame(frame, bg=PANEL)
+        box.pack(fill='both', expand=True, pady=(0, 10))
+
+        def refresh():
+            for w in box.winfo_children():
+                w.destroy()
+            slots = card.slots()
+            used = [s for s in slots if s['used']]
+            if not used:
+                label(box, 'No saved blocks on this card yet.', 14, MUTED).pack(padx=14, pady=14)
+                return
+            for s in used:
+                r = tk.Frame(box, bg=PANEL)
+                r.pack(fill='x', padx=8, pady=3)
+                label(r, f"Slot {s['slot']:02d}   ·   {s['title'][:38]}", 14, WHITE).pack(side='left', padx=6)
+                button(r, 'Delete', lambda n=s['slot']: delete_one(n), padx=8).pack(side='right', padx=4)
+
+        def delete_one(slot_num):
+            if not msg.askyesno('Delete slot', f'Back up card and delete Slot {slot_num}?', parent=win):
+                return
+            with launch.locked(m.DATA):
+                card.delete_slot(slot_num, limit=self.profile['backup_limit'])
+            self.note = f'Deleted slot {slot_num}'
+            refresh()
+            self.show('Saves')
+
+        def import_one():
+            src = files.askopenfilename(parent=win, filetypes=[('PS1 memory card', '*.mcd *.mcr')])
+            if not src:
+                return
+            raw = cards.read(Path(src))
+            occupied = [s for s in cards.list_slots(raw) if s['used']]
+            if not occupied:
+                raise ValueError('No SLUS-00597 saves found in the selected file.')
+            choices = ', '.join(f"{s['slot']} ({s['title'][:20]})" for s in occupied)
+            pick = simpledialog.askinteger('Import single slot', f'Choose slot number to import:\n{choices}',
+                                           parent=win, minvalue=1, maxvalue=15)
+            if not pick:
+                return
+            with launch.locked(m.DATA):
+                dst = card.copy_slot(raw, pick, limit=self.profile['backup_limit'])
+            self.note = f'Imported slot {pick} into slot {dst}'
+            refresh()
+            self.show('Saves')
+
+        refresh()
+        bar = tk.Frame(frame, bg=BG)
+        bar.pack(fill='x')
+        button(bar, 'Import single slot…', import_one, True).pack(side='left')
+        button(bar, 'Close', win.destroy).pack(side='right')
+
+    def open_backups(self):
+        card = self.active_card()
+        win = tk.Toplevel(self)
+        win.title('Backup History')
+        win.geometry('620x440')
+        win.configure(bg=BG)
+        win.transient(self)
+        win.grab_set()
+
+        frame = tk.Frame(win, bg=BG)
+        frame.pack(fill='both', expand=True, padx=20, pady=14)
+        label(frame, 'Automatic & Manual Backups', 22, WHITE, 'Georgia').pack(anchor='w', pady=(0, 6))
+        box = tk.Frame(frame, bg=PANEL)
+        box.pack(fill='both', expand=True, pady=(0, 10))
+        items = card.list_backups()
+        if not items:
+            label(box, 'No backups yet.', 14, MUTED).pack(padx=14, pady=14)
+        else:
+            for item in items[:12]:
+                r = tk.Frame(box, bg=PANEL)
+                r.pack(fill='x', padx=8, pady=3)
+                stamp = datetime.fromtimestamp(item['mtime']).strftime('%Y-%m-%d %H:%M:%S')
+                label(r, f"{stamp}   ·   {item['saves']} save(s)", 14, WHITE).pack(side='left', padx=6)
+                if item['saves']:
+                    button(r, 'Restore', lambda p=item['path']: restore_one(p), padx=8).pack(side='right', padx=4)
+
+        def restore_one(path):
+            if not msg.askyesno('Restore backup', f'Back up current card and restore {path.name}?', parent=win):
+                return
+            with launch.locked(m.DATA):
+                card.restore(path, limit=self.profile['backup_limit'])
+                (m.DATA / 'resume.info').unlink(missing_ok=True)
+            self.note = 'Restored backup ' + path.name
+            win.destroy()
+            self.show('Saves')
+
+        button(frame, 'Close', win.destroy).pack(anchor='e')
+
+    def open_gallery(self, shots):
+        win = tk.Toplevel(self)
+        win.title('Screenshot Gallery')
+        win.geometry('760x520')
+        win.configure(bg=BG)
+        win.transient(self)
+        win.grab_set()
+        frame = tk.Frame(win, bg=BG)
+        frame.pack(fill='both', expand=True, padx=20, pady=14)
+        label(frame, f'Screenshots ({len(shots)})', 22, WHITE, 'Georgia').pack(anchor='w', pady=(0, 8))
+        grid = tk.Frame(frame, bg=BG)
+        grid.pack(fill='both', expand=True)
+        refs = []
+        win._refs = refs
+        if not shots:
+            label(grid, 'No screenshots captured yet.', 14, MUTED).pack(pady=20)
+        else:
+            for idx, shot in enumerate(shots[:12]):
+                try:
+                    img = ImageOps.fit(Image.open(shot).convert('RGB'), (165, 118))
+                    photo = ImageTk.PhotoImage(img)
+                    refs.append(photo)
+                    b = tk.Button(grid, image=photo, command=lambda f=shot: os.startfile(f),
+                                  bg=PANEL, relief='flat', cursor='hand2', bd=1)
+                    b.grid(row=idx // 4, column=idx % 4, padx=6, pady=6)
+                except OSError:
+                    continue
+        button(frame, 'Close', win.destroy).pack(anchor='e', pady=(8, 0))
+
+    def manage(self, mode):
+        card = self.active_card()
+        limit = self.profile['backup_limit']
         with launch.locked(m.DATA):
-            if mode=='restore':
-                source=files.askopenfilename(filetypes=[('Raw memory card','*.mcd')])
-                if not source or not msg.askyesno('Import','Back up and replace the shared card?'):
+            if mode == 'restore':
+                source = files.askopenfilename(filetypes=[('Raw memory card', '*.mcd')])
+                if not source or not msg.askyesno('Import', 'Back up and replace the shared card?'):
                     return
-                card.restore(Path(source))
-                (m.DATA/'resume.info').unlink(missing_ok=True)
+                card.restore(Path(source), limit=limit)
+                (m.DATA / 'resume.info').unlink(missing_ok=True)
             else:
                 card.prepare()
-                if mode=='backup':
-                    card.backup()
+                if mode == 'backup':
+                    card.backup(limit=limit)
                 else:
-                    target=files.asksaveasfilename(defaultextension='.mcd',filetypes=[('Raw memory card','*.mcd')])
+                    target = files.asksaveasfilename(defaultextension='.mcd', filetypes=[('Raw memory card', '*.mcd')])
                     if not target:
                         return
                     card.export(Path(target))
-        self.note='Card operation complete   ·   '+mode
+        self.note = 'Card operation complete   ·   ' + mode
         self.show('Saves')
 
     def touch(self):
-        name=self.db['active']
-        self.db['recent']=[name]+[k for k in self.db['recent'] if k!=name][:4]
+        name = self.db['active']
+        self.db['recent'] = [name] + [k for k in self.db['recent'] if k != name][:4]
 
-    def select(self,name):
-        self.undo=deepcopy(self.db)
-        self.db['active']=name
+    def select(self, name):
+        self.undo = deepcopy(self.db)
+        self.db['active'] = name
         self.touch()
         self.persist()
 
     def profiles(self):
-        r=self.row('Active profile')
-        c=ttk.Combobox(r,state='readonly',values=list(self.db['profiles']),font=('Segoe UI',-15))
+        r = self.row('Active profile')
+        c = ttk.Combobox(r, state='readonly', values=list(self.db['profiles']), font=('Segoe UI', -15))
         c.set(self.db['active'])
-        c.pack(side='left',padx=10)
-        c.bind('<<ComboboxSelected>>',lambda e:self.select(c.get()))
-        self.hint('Recent   /   '+('   ·   '.join(self.db['recent'])[:94] or 'Choose a profile or play to begin'))
-        self.actions(('Duplicate',lambda:self.create(self.profile)),('Delete',self.remove),
-                     ('Restore defaults',self.defaults),('Undo',self.rollback))
+        c.pack(side='left', padx=10)
+        c.bind('<<ComboboxSelected>>', lambda e: self.select(c.get()))
+        self.hint('Recent   /   ' + ('   ·   '.join(self.db['recent'])[:94] or 'Choose a profile or play to begin'))
+        self.actions(('Duplicate', lambda: self.create(self.profile)), ('Delete', self.remove),
+                     ('Restore defaults', self.defaults), ('Undo', self.rollback))
         self.hint('Portable profiles include settings only. Each backend has its own memory card.')
-        self.actions(('Export settings',self.export_profile),('Import settings',self.import_profile))
+        self.actions(('Export settings', self.export_profile), ('Import settings', self.import_profile))
 
-    def create(self,p):
-        m.check(p)
-        name=simpledialog.askstring('New profile','Choose a unique name (1–20 characters)')
+    def create(self, p):
+        migrated = m.migrate_profile(p)
+        m.check(migrated)
+        name = simpledialog.askstring('New profile', 'Choose a unique name (1–20 characters)')
         if not name:
             return
-        name=name.strip()
-        if not name or len(name)>20 or name in self.db['profiles']:
+        name = name.strip()
+        if not name or len(name) > 20 or name in self.db['profiles']:
             raise ValueError('Choose a different name.')
-        self.undo=deepcopy(self.db)
-        self.db['profiles'][name]=deepcopy(p)
-        self.db['active']=name
+        self.undo = deepcopy(self.db)
+        self.db['profiles'][name] = deepcopy(migrated)
+        self.db['active'] = name
         self.touch()
         self.persist()
 
     def remove(self):
-        name=self.db['active']
-        if name=='Default':
+        name = self.db['active']
+        if name == 'Default':
             raise ValueError('Keep Default as a recovery profile. Use Restore defaults to reset it.')
-        if msg.askyesno('Delete profile',f'Remove {name}? Saves will stay on disk.'):
-            self.undo=deepcopy(self.db)
+        if msg.askyesno('Delete profile', f'Remove {name}? Saves will stay on disk.'):
+            self.undo = deepcopy(self.db)
             del self.db['profiles'][name]
-            self.db['recent']=[k for k in self.db['recent'] if k!=name]
-            self.db['active']='Default'
+            self.db['recent'] = [k for k in self.db['recent'] if k != name]
+            self.db['active'] = 'Default'
             self.persist()
 
     def export_profile(self):
-        path=files.asksaveasfilename(defaultextension='.json',filetypes=[('Profile','*.json')])
+        path = files.asksaveasfilename(defaultextension='.json', filetypes=[('Profile', '*.json')])
         if path:
-            if Path(path).suffix.lower()!='.json':
+            if Path(path).suffix.lower() != '.json':
                 raise ValueError('Use a new JSON filename.')
-            with open(path,'x',encoding='utf-8') as f:
-                json.dump(dict(schema=1,profile=self.profile),f,indent=2)
+            with open(path, 'x', encoding='utf-8') as f:
+                json.dump(dict(schema=1, profile=self.profile), f, indent=2)
             self.info.configure(text='Profile exported.')
 
     def import_profile(self):
-        path=files.askopenfilename(filetypes=[('Profile','*.json')])
+        path = files.askopenfilename(filetypes=[('Profile', '*.json')])
         if path:
-            obj=json.loads(Path(path).read_text(encoding='utf-8-sig'))
-            if not isinstance(obj,dict) or obj.get('schema')!=1 or 'profile' not in obj:
+            obj = json.loads(Path(path).read_text(encoding='utf-8-sig'))
+            if not isinstance(obj, dict) or obj.get('schema') != 1 or 'profile' not in obj:
                 raise ValueError('Unsupported profile format.')
             self.create(obj['profile'])
 
     def diagnostics(self):
-        self.actions(('Verify files',lambda:self.validate_files(self.db['paths'])),('Change paths',lambda:self.show('Setup')),
-                     ('Restore defaults',self.defaults),('Open logs',lambda:self.folder(mednafen.PROGRAM.parent if self.med else '.')))
-        self.hint('Mednafen   •   Press Alt + Shift + 1 in game to configure pad 1.' if self.med else 'No input? Focus the game, enable the input overlay and try Enter. Check SDL 0 or SDL 1 in Controls.')
+        log_folder = 'beetle/logs' if self.is_beetle else (mednafen.PROGRAM.parent if self.med else '.')
+        self.actions(('Verify files', lambda: self.validate_files(self.db['paths'])),
+                     ('Change paths', lambda: self.show('Setup')),
+                     ('Restore defaults', self.defaults),
+                     ('Open logs', lambda: self.folder(log_folder)))
+        self.hint('Mednafen   •   Alt + Shift + 1 for gamepad, Alt + T for cheats.' if self.med
+                  else ('Beetle PSX HW   •   Open-source Vulkan/OpenGL HD core via RetroArch. Press F1 in-game for quick menu.' if self.is_beetle
+                        else 'No input? Focus the game, enable the input overlay and try Enter. Check SDL 0 or SDL 1 in Controls.'))
         self.hint('Visual problems? Restore defaults and use Play for a clean boot. Choose Data Load to recover your save.')
         self.hint('Last emulator log   /   Local only   •   Logs can contain private paths and device information')
-        box=tk.Text(self.inner,height=9,width=55,bg=INK,fg=MUTED,font=('Consolas',-13),padx=12,pady=10,wrap='word',relief='flat')
-        box.pack(fill='both',expand=True)
-        log=mednafen.PROGRAM.parent/'session.log' if self.med else m.DATA/'duckstation.log'
+        box = tk.Text(self.inner, height=9, width=55, bg=INK, fg=MUTED, font=('Consolas', -13), padx=12, pady=10, wrap='word', relief='flat')
+        box.pack(fill='both', expand=True)
+        log = (m.DATA / 'beetle/logs/retroarch.log' if self.is_beetle
+               else (mednafen.PROGRAM.parent / 'session.log' if self.med else m.DATA / 'duckstation.log'))
         if log.exists():
-            with log.open(encoding='utf-8',errors='replace') as f:
+            with log.open(encoding='utf-8', errors='replace') as f:
                 for line in f:
-                    if self.med or any(x in line for x in ('E/','W/','SDL-','Scale:','Filtering:','Dithering:','booted in','entry point','Memory Card 1','game patch is active')):
-                        box.insert('end',line)
+                    if self.med or self.is_beetle or any(x in line for x in ('E/', 'W/', 'SDL-', 'Scale:', 'Filtering:', 'Dithering:', 'booted in', 'entry point', 'Memory Card 1', 'game patch is active')):
+                        box.insert('end', line)
         else:
-            box.insert('end','Launch the game to collect diagnostics.')
+            box.insert('end', 'Launch the game to collect diagnostics.')
         box.configure(state='disabled')
 
 
-if __name__=='__main__':
+if __name__ == '__main__':
     m.HOME.mkdir(exist_ok=True)
     m.DATA.mkdir(exist_ok=True)
-    logging.basicConfig(filename=m.DATA/'launcher.log',
-                        level=logging.INFO,format='%(asctime)s %(message)s')
+    logging.basicConfig(filename=m.DATA / 'launcher.log',
+                        level=logging.INFO, format='%(asctime)s %(message)s')
     try:
         with launch.locked(m.HOME):
             App().mainloop()
     except Exception as error:
         logging.exception('Startup')
-        msg.showerror('Reforged',str(error))
+        msg.showerror('Reforged', str(error))
