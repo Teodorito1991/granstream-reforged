@@ -170,7 +170,7 @@ class App(tk.Tk):
             if self.med:
                 subtitle = f"Mednafen   /   {p['med_preset']}  ·  {p['med_scale']}×  ·  {p['difficulty']}"
             elif self.is_beetle:
-                subtitle = f"Beetle PSX HW   /   {p['beetle_preset']}  ·  {p['beetle_scale']}  ·  {p['beetle_driver'].upper()}  ·  {p['difficulty']}"
+                subtitle = f"Beetle PSX HW   /   {p['beetle_preset']}  ·  {p['beetle_scale']}  ·  {p['beetle_aspect']}  ·  {p['difficulty']}"
             else:
                 aspect = '16:9' if 'wide' in p['features'] else '4:3'
                 subtitle = f"{self.db['active'][:18]}   /   {p['preset']}  ·  {p['scale']}×  ·  {aspect}  ·  {p['difficulty']}"
@@ -250,7 +250,8 @@ class App(tk.Tk):
             elif key in ('med_shader', 'med_scale', 'med_scanlines', 'med_stretch', 'med_videoip'):
                 p['med_preset'] = 'Custom'
             elif key in ('beetle_scale', 'beetle_filter', 'beetle_dither', 'beetle_msaa', 'beetle_pgxp',
-                         'beetle_pgxp_tex', 'beetle_wide', 'beetle_cpu'):
+                         'beetle_pgxp_tex', 'beetle_pgxp_vertex', 'beetle_wide', 'beetle_aspect', 'beetle_cpu',
+                         'beetle_depth', 'beetle_ssaa', 'beetle_gte_oc', 'beetle_cd_precache', 'beetle_shader'):
                 p['beetle_preset'] = 'Custom'
         self.apply(p)
 
@@ -297,24 +298,27 @@ class App(tk.Tk):
             r = self.row()
             for k in [*beetle.BEETLE_PRESETS, 'Custom']:
                 button(r, k, lambda name=k: self.change('beetle_preset', name),
-                       self.profile['beetle_preset'] == k, width=11, padx=8).pack(side='left', padx=5)
-            self.hint('Scale              Filter             Dither                  MSAA         Driver')
+                       self.profile['beetle_preset'] == k, width=9, padx=6).pack(side='left', padx=4)
+            self.hint('Scale             Aspect         Filter           MSAA      Shader           Driver')
             r = self.row()
-            self.choice(r, 'beetle_scale', width=10)
-            self.choice(r, 'beetle_filter', width=9)
-            self.choice(r, 'beetle_dither', width=15)
-            self.choice(r, 'beetle_msaa', width=5)
-            self.choice(r, 'beetle_driver', width=7)
+            self.choice(r, 'beetle_scale', width=9)
+            self.choice(r, 'beetle_aspect', width=6)
+            self.choice(r, 'beetle_filter', width=8)
+            self.choice(r, 'beetle_msaa', width=4)
+            self.choice(r, 'beetle_shader', width=10)
+            self.choice(r, 'beetle_driver', width=6)
             r = self.row('PGXP & CPU')
             self.choice(r, 'beetle_pgxp', width=13)
             self.switches(r, [('beetle_pgxp_tex', 'PGXP textures')])
             label(r, 'CPU:', 13, MUTED).pack(side='left', padx=(8, 0))
             self.choice(r, 'beetle_cpu', width=11)
-            self.switches(self.row('Display'), [
-                ('fullscreen', 'Fullscreen'), ('beetle_wide', 'Widescreen 16:9'),
-                ('fast_boot', 'Skip BIOS'), ('stats', 'FPS overlay'),
+            self.switches(self.row('Display & QoL'), [
+                ('fullscreen', 'Fullscreen'), ('fast_boot', 'Skip BIOS'),
+                ('beetle_cd_precache', 'CD Precache'), ('stats', 'FPS'),
             ])
-            self.actions(('Restore defaults', self.defaults), ('Undo', self.rollback), ('Change backend', lambda: self.show('Setup')))
+            self.actions(('Advanced HD & Textures…', self.open_beetle_advanced),
+                         ('Restore defaults', self.defaults), ('Undo', self.rollback),
+                         ('Change backend', lambda: self.show('Setup')))
             return
         r = self.row()
         for k in [*m.PRESETS, 'Custom']:
@@ -329,6 +333,76 @@ class App(tk.Tk):
         self.hint('Wide camera requires a local patch. Menus and HUD stretch. Choose a preset to reset enhancements.')
         self.switches(self.row(), [('fullscreen', 'Borderless fullscreen'), ('stats', 'Performance overlay')])
         self.actions(('Restore defaults', self.defaults), ('Undo last change', self.rollback))
+
+    def open_beetle_advanced(self):
+        win = tk.Toplevel(self)
+        win.title('Beetle PSX HW · Advanced HD & Textures')
+        win.geometry('640x430')
+        win.configure(bg=BG)
+        win.transient(self)
+        win.grab_set()
+
+        frame = tk.Frame(win, bg=BG)
+        frame.pack(fill='both', expand=True, padx=20, pady=14)
+        label(frame, 'Advanced HD, Widescreen & Textures', 22, WHITE, 'Georgia').pack(anchor='w', pady=(0, 8))
+        box = tk.Frame(frame, bg=BG)
+        box.pack(fill='both', expand=True)
+
+        def refresh():
+            for w in box.winfo_children():
+                w.destroy()
+            p = self.profile
+
+            def add_row(title):
+                r = tk.Frame(box, bg=PANEL)
+                r.pack(fill='x', pady=4, ipady=4)
+                label(r, title, 14, WHITE).pack(side='left', padx=12)
+                return r
+
+            def add_toggle(r, key, text):
+                on = bool(p[key])
+                button(r, ('✓  ' if on else '○  ') + text, lambda k=key, v=not on: flip(k, v), on, padx=8).pack(side='left', padx=4)
+
+            def add_combo(r, key, width=15):
+                vals = m.CHOICES[key]
+                c = ttk.Combobox(r, values=vals, state='readonly', width=width, font=('Segoe UI', -13))
+                c.current(vals.index(p[key]))
+                c.pack(side='left', padx=6)
+                c.bind('<<ComboboxSelected>>', lambda e: flip(key, vals[c.current()]))
+
+            r1 = add_row('Color & Dither')
+            add_combo(r1, 'beetle_depth', 14)
+            add_combo(r1, 'beetle_dither', 16)
+
+            r2 = add_row('3D & Geometry')
+            add_toggle(r2, 'beetle_ssaa', 'Supersampling (SSAA)')
+            add_toggle(r2, 'beetle_pgxp_vertex', 'PGXP Vertex / Culling')
+
+            r3 = add_row('Speed & Smoothness')
+            add_toggle(r3, 'beetle_gte_oc', 'GTE Overclock')
+            add_toggle(r3, 'beetle_cd_precache', 'CD Precache (RAM)')
+
+            r4 = add_row('HD Texture Packs (Vulkan)')
+            add_toggle(r4, 'beetle_replace_tex', 'Replace Textures')
+            add_toggle(r4, 'beetle_dump_tex', 'Dump Textures')
+
+            label(box, 'Place HD PNG/DDS textures in <game>-texture-replacements/ next to your CUE file.', 12, MUTED).pack(anchor='w', pady=(6, 0))
+
+        def flip(key, value):
+            self.change(key, value)
+            refresh()
+
+        def open_tex():
+            cue = self.db['paths'][0]
+            folder = beetle.textures_dir(cue) if cue else (m.DATA / 'beetle' / 'textures')
+            folder.mkdir(parents=True, exist_ok=True)
+            os.startfile(folder)
+
+        refresh()
+        bar = tk.Frame(frame, bg=BG)
+        bar.pack(fill='x', pady=(10, 0))
+        button(bar, 'Open textures folder', open_tex, True).pack(side='left')
+        button(bar, 'Close', win.destroy).pack(side='right')
 
     def difficulty(self):
         p = self.profile

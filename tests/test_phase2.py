@@ -39,11 +39,44 @@ class BeetleBackend(unittest.TestCase):
             self.assertIn(f'beetle_psx_hw_msaa = "{expected["beetle_msaa"]}"', opts)
         p['beetle_driver'] = 'gl'
         p['fast_boot'] = True
-        p['beetle_wide'] = True
+        p['beetle_aspect'] = '21:9'
+        p['beetle_scale'] = '16x'
+        p['beetle_depth'] = '32bpp'
+        p['beetle_ssaa'] = True
+        p['beetle_pgxp_vertex'] = True
+        p['beetle_gte_oc'] = True
+        p['beetle_cd_precache'] = True
+        p['beetle_replace_tex'] = True
+        p['beetle_dump_tex'] = True
         opts = beetle.compile_core_options(p)
         self.assertIn('beetle_psx_hw_renderer = "hardware_gl"', opts)
+        self.assertIn('beetle_psx_hw_internal_resolution = "16x"', opts)
+        self.assertIn('beetle_psx_hw_depth = "32bpp"', opts)
+        self.assertIn('beetle_psx_hw_super_sampling = "enabled"', opts)
+        self.assertIn('beetle_psx_hw_pgxp_vertex = "enabled"', opts)
+        self.assertIn('beetle_psx_hw_gte_overclock = "enabled"', opts)
+        self.assertIn('beetle_psx_hw_cd_access_method = "precache"', opts)
+        self.assertIn('beetle_psx_hw_track_textures = "enabled"', opts)
+        self.assertIn('beetle_psx_hw_replace_textures = "enabled"', opts)
+        self.assertIn('beetle_psx_hw_dump_textures = "enabled"', opts)
         self.assertIn('beetle_psx_hw_skip_bios = "enabled"', opts)
         self.assertIn('beetle_psx_hw_widescreen_hack = "enabled"', opts)
+        self.assertIn('beetle_psx_hw_widescreen_hack_aspect_ratio = "21:9"', opts)
+
+    def test_slang_shader_resolution(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d).resolve()
+            exe = root / 'retroarch.exe'
+            exe.write_bytes(b'ra')
+            self.assertIsNone(beetle.shader_path(exe, 'sharpen'))
+            shader = root / 'shaders' / 'shaders_slang' / 'sharpen' / 'adaptive-sharpen.slangp'
+            shader.parent.mkdir(parents=True)
+            shader.write_text('shaders = 1\n', encoding='utf-8')
+            resolved = beetle.shader_path(exe, 'sharpen')
+            self.assertEqual(resolved, shader)
+            argv = beetle.arguments(exe, root / 'g.cue', root / 'ra.cfg', {'fullscreen': False}, shader_file=resolved)
+            self.assertIn('--set-shader', argv)
+            self.assertIn(shader, argv)
 
     def test_config_respects_challenges(self):
         p = m.fresh()['profiles']['Default']
