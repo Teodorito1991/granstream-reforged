@@ -16,6 +16,7 @@ import cards
 import mednafen
 import beetle
 import difficulty as diff
+import textures as tex
 
 INK, BG, PANEL, FIELD = '#07121e', '#0c1a29', '#14273a', '#203951'
 GOLD, WHITE, MUTED = '#f2cb85', '#fff4da', '#afc6d6'
@@ -316,7 +317,8 @@ class App(tk.Tk):
                 ('fullscreen', 'Fullscreen'), ('fast_boot', 'Skip BIOS'),
                 ('beetle_cd_precache', 'CD Precache'), ('stats', 'FPS'),
             ])
-            self.actions(('Advanced HD & Textures…', self.open_beetle_advanced),
+            self.actions(('HD Texture Studio…', self.open_texture_studio),
+                         ('Advanced HD…', self.open_beetle_advanced),
                          ('Restore defaults', self.defaults), ('Undo', self.rollback),
                          ('Change backend', lambda: self.show('Setup')))
             return
@@ -401,8 +403,155 @@ class App(tk.Tk):
         refresh()
         bar = tk.Frame(frame, bg=BG)
         bar.pack(fill='x', pady=(10, 0))
-        button(bar, 'Open textures folder', open_tex, True).pack(side='left')
+        button(bar, 'HD Texture Studio…', lambda: (win.destroy(), self.open_texture_studio()), True).pack(side='left')
+        button(bar, 'Open textures folder', open_tex).pack(side='left', padx=8)
         button(bar, 'Close', win.destroy).pack(side='right')
+
+    def open_texture_studio(self):
+        win = tk.Toplevel(self)
+        win.title('HD Texture Studio · Old ↔ Upgraded Slider')
+        win.geometry('680x540')
+        win.configure(bg=BG)
+        win.transient(self)
+        win.grab_set()
+
+        frame = tk.Frame(win, bg=BG)
+        frame.pack(fill='both', expand=True, padx=20, pady=14)
+        label(frame, 'HD Texture Studio', 22, WHITE, 'Georgia').pack(anchor='w', pady=(0, 4))
+
+        cue = self.db['paths'][0]
+        src_dir = tex.dump_dir(cue) if cue else (m.DATA / 'beetle' / 'texture-dump')
+        dst_dir = tex.replace_dir(cue) if cue else (m.DATA / 'beetle' / 'texture-replacements')
+        dumped = tex.list_textures(src_dir)
+        status_text = (
+            f'Found {len(dumped)} dumped texture(s) ready to upgrade.'
+            if dumped else
+            'No dumped textures yet — enable "Dump Textures" and play once, or test the slider on the sample below.'
+        )
+        status_lbl = label(frame, status_text, 12, MUTED)
+        status_lbl.pack(anchor='w', pady=(0, 8))
+
+        # Load first dumped texture or generate a built-in PS1-style sample tile for live preview
+        if dumped:
+            sample_img = Image.open(dumped[0]).convert('RGBA')
+            sample_name = dumped[0].name
+        else:
+            sample_img = Image.new('RGBA', (64, 64), (24, 48, 76, 255))
+            px = sample_img.load()
+            for y in range(64):
+                for x in range(64):
+                    if (x // 8 + y // 8) % 2 == 0:
+                        px[x, y] = (38, 72, 110, 255)
+                    if 14 <= x <= 50 and 14 <= y <= 50 and ((x - 32) ** 2 + (y - 32) ** 2) <= 280:
+                        px[x, y] = (232, 188, 108, 255)
+                    if 22 <= x <= 42 and 22 <= y <= 42 and abs(x - 32) + abs(y - 32) <= 10:
+                        px[x, y] = (255, 244, 218, 255)
+            sample_name = 'Built-in PS1 sample tile (64×64)'
+
+        # Slider row
+        slider_panel = tk.Frame(frame, bg=PANEL)
+        slider_panel.pack(fill='x', pady=(0, 10), ipady=6)
+        q_var = tk.IntVar(value=self.profile['beetle_tex_quality'])
+
+        def describe(q):
+            if q == 0:
+                return '0%  ·  Original PS1 Textures (Replacement Off)'
+            if q <= 30:
+                return f'{q}%  ·  Subtle Retro (2× crisp blend)'
+            if q <= 60:
+                return f'{q}%  ·  Balanced HD ({tex.scale_for_quality(q)}×)'
+            if q < 100:
+                return f'{q}%  ·  Crisp HD (4× enhanced)'
+            return '100%  ·  Max Remastered (4× full HD)'
+
+        top_s = tk.Frame(slider_panel, bg=PANEL)
+        top_s.pack(fill='x', padx=14, pady=(4, 0))
+        label(top_s, 'Old PS1', 12, MUTED).pack(side='left')
+        q_lbl = label(top_s, describe(q_var.get()), 14, GOLD)
+        q_lbl.pack(side='left', expand=True, padx=16)
+        label(top_s, 'Upgraded HD', 12, MUTED).pack(side='right')
+
+        slider = tk.Scale(
+            slider_panel, from_=0, to=100, orient='horizontal', resolution=5,
+            variable=q_var, showvalue=False, bg=PANEL, fg=GOLD, troughcolor=INK,
+            activebackground=GOLD, highlightthickness=0, bd=0, length=580,
+        )
+        slider.pack(padx=14, pady=(2, 4))
+
+        # Live Before / After preview
+        preview = tk.Frame(frame, bg=BG)
+        preview.pack(fill='both', expand=True, pady=(0, 10))
+        left_col = tk.Frame(preview, bg=PANEL)
+        left_col.pack(side='left', fill='both', expand=True, padx=(0, 6))
+        right_col = tk.Frame(preview, bg=PANEL)
+        right_col.pack(side='left', fill='both', expand=True, padx=(6, 0))
+        label(left_col, f'Original PS1  ·  {sample_name[:26]}', 12, MUTED).pack(anchor='w', padx=10, pady=(6, 4))
+        right_title = label(right_col, f'Upgraded ({q_var.get()}%)', 12, GOLD)
+        right_title.pack(anchor='w', padx=10, pady=(6, 4))
+
+        before_photo = ImageTk.PhotoImage(sample_img.resize((184, 184), Image.Resampling.NEAREST))
+        left_img_lbl = tk.Label(left_col, image=before_photo, bg=INK, bd=0)
+        left_img_lbl.pack(pady=(0, 8))
+        right_img_lbl = tk.Label(right_col, bg=INK, bd=0)
+        right_img_lbl.pack(pady=(0, 8))
+        win._preview_refs = [before_photo]
+
+        def update_preview(*_):
+            q = q_var.get()
+            q_lbl.configure(text=describe(q))
+            right_title.configure(text=f'Upgraded ({q}%)')
+            up = tex.upgrade_image(sample_img, q)
+            disp = up.resize((184, 184), Image.Resampling.NEAREST if q == 0 else Image.Resampling.LANCZOS)
+            after_photo = ImageTk.PhotoImage(disp)
+            right_img_lbl.configure(image=after_photo)
+            win._preview_refs = [before_photo, after_photo]
+
+        slider.configure(command=update_preview)
+        update_preview()
+
+        def toggle_dump():
+            self.change('beetle_dump_tex', not self.profile['beetle_dump_tex'])
+            dump_btn.configure(
+                text=('✓  Dump Textures: ON' if self.profile['beetle_dump_tex'] else '○  Dump Textures: OFF'),
+                bg=GOLD if self.profile['beetle_dump_tex'] else FIELD,
+                fg=INK if self.profile['beetle_dump_tex'] else WHITE,
+            )
+
+        def apply_slider():
+            q = q_var.get()
+            p = deepcopy(self.profile)
+            p['beetle_tex_quality'] = q
+            p['beetle_replace_tex'] = q > 0
+            if q == 0:
+                self.apply(p)
+                status_lbl.configure(text='Set to 0% (Original PS1). Texture replacement disabled.')
+                return
+            if not tex.list_textures(src_dir):
+                self.apply(p)
+                status_lbl.configure(text=f'Saved quality {q}%. Play once with Dump Textures ON, then click Build & Apply.')
+                return
+            status_lbl.configure(text=f'Upgrading {len(tex.list_textures(src_dir))} textures at {q}%…')
+            win.update()
+            count_done = tex.build_pack(src_dir, dst_dir, q)
+            self.apply(p)
+            status_lbl.configure(text=f'Upgraded {count_done} texture(s) at {q}% and enabled HD Replacement!')
+
+        def open_dir(path):
+            path.mkdir(parents=True, exist_ok=True)
+            os.startfile(path)
+
+        bar = tk.Frame(frame, bg=BG)
+        bar.pack(fill='x')
+        button(bar, 'Build & Apply', apply_slider, True, padx=10).pack(side='left')
+        dump_btn = button(
+            bar,
+            '✓  Dump Textures: ON' if self.profile['beetle_dump_tex'] else '○  Dump Textures: OFF',
+            toggle_dump, self.profile['beetle_dump_tex'], padx=8,
+        )
+        dump_btn.pack(side='left', padx=6)
+        button(bar, 'Dump folder', lambda: open_dir(src_dir), padx=8).pack(side='left', padx=4)
+        button(bar, 'HD folder', lambda: open_dir(dst_dir), padx=8).pack(side='left', padx=4)
+        button(bar, 'Close', win.destroy, padx=10).pack(side='right')
 
     def difficulty(self):
         p = self.profile

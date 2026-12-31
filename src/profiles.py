@@ -55,7 +55,7 @@ DEFAULT = dict(
     beetle_pgxp_vertex=False, beetle_wide=False, beetle_aspect='4:3',
     beetle_cpu='100%(native)', beetle_depth='32bpp', beetle_ssaa=False,
     beetle_gte_oc=True, beetle_cd_precache=True, beetle_shader='none',
-    beetle_replace_tex=False, beetle_dump_tex=False,
+    beetle_replace_tex=False, beetle_dump_tex=False, beetle_tex_quality=0,
     fast_boot=False, analog_dpad=True,
     difficulty='Standard', challenges=[], gameplay_mods=[], custom_cheats=[],
     backup_limit=15,
@@ -114,6 +114,8 @@ def check(p):
         raise ValueError('Invalid Beetle PSX HW preset.')
     if p['difficulty'] not in [*diff.DIFFICULTY_PRESETS, 'Custom']:
         raise ValueError('Invalid difficulty preset.')
+    if not (0 <= p['beetle_tex_quality'] <= 100):
+        raise ValueError('Texture quality must be between 0 and 100.')
     if not all(isinstance(k, str) for k in p['features']):
         raise ValueError('Invalid feature list.')
     active = set(p['features'])
