@@ -30,6 +30,11 @@ DEFAULT_KEYS = dict(
     cross=14, circle=15, square=13, triangle=12, l1=20, r1=8, l2=30, r2=32,
 )
 
+MODERN_KEYS = dict(
+    start=40, select=43, up=26, down=22, left=4, right=7,
+    cross=13, circle=14, square=24, triangle=12, l1=225, r1=44, l2=20, r2=8,
+)
+
 # SDL2 scancode -> human-readable label
 SDL_SCANCODES = {
     4: 'A', 5: 'B', 6: 'C', 7: 'D', 8: 'E', 9: 'F', 10: 'G', 11: 'H', 12: 'I', 13: 'J',

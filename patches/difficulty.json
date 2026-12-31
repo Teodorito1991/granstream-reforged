@@ -72,6 +72,34 @@
       "conflicts": ["low_hp_cap", "ironman"],
       "code": "800C0F04 001E",
       "note": "QoL RAM mod: keeps battle HP full for learning boss patterns (incompatible with Ironman)."
+    },
+    "inf_mp": {
+      "label": "Zero-Wait Magic (Max MP)",
+      "kind": "qol",
+      "conflicts": ["low_mp", "ironman"],
+      "code": "801C981E 03E7",
+      "note": "QoL RAM mod: keeps MP full so you can experiment freely with spells."
+    },
+    "all_weapons": {
+      "label": "NG+ Sandbox: All Weapons",
+      "kind": "qol",
+      "conflicts": ["ironman"],
+      "code": "801C9140 FFFF",
+      "note": "NG+ QoL mod: unlocks all weapon slots for build testing and replays."
+    },
+    "all_shields": {
+      "label": "NG+ Sandbox: All Shields",
+      "kind": "qol",
+      "conflicts": ["ironman"],
+      "code": "801C9144 FFFF",
+      "note": "NG+ QoL mod: unlocks all shield slots for build testing and replays."
+    },
+    "all_armor": {
+      "label": "NG+ Sandbox: All Armor",
+      "kind": "qol",
+      "conflicts": ["ironman"],
+      "code": "801C9148 FFFF",
+      "note": "NG+ QoL mod: unlocks all armor slots for build testing and replays."
     }
   }
 }

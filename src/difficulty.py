@@ -86,12 +86,21 @@ def active_cheats(profile):
 
 
 def effective_cheats(profile):
-    """Combine active built-in gameplay modifiers and enabled custom cheats."""
+    """Combine active built-in gameplay modifiers, custom stat caps, and enabled custom cheats."""
     out = []
     for key in profile.get('gameplay_mods', []):
         if key in MODIFIERS:
             spec = MODIFIERS[key]
             out.append(dict(name=spec['label'], code=spec['code'], enabled=True))
+    cap_hp = int(profile.get('cap_hp', 0))
+    cap_def = int(profile.get('cap_def', 0))
+    cap_mp = int(profile.get('cap_mp', 0))
+    if cap_hp > 0:
+        out.append(dict(name=f'Custom Battle HP Cap ({cap_hp})', code=f'800C0F04 {cap_hp:04X}', enabled=True))
+    if cap_def > 0:
+        out.append(dict(name=f'Custom Defense Cap ({cap_def})', code=f'80095C98 {cap_def:04X}', enabled=True))
+    if cap_mp > 0:
+        out.append(dict(name=f'Custom MP Cap ({cap_mp})', code=f'801C981E {cap_mp:04X}', enabled=True))
     out.extend(active_cheats(profile))
     return out
 

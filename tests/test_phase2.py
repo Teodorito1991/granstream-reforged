@@ -160,6 +160,44 @@ class BeetleBackend(unittest.TestCase):
         with self.assertRaises(ValueError):
             m.check(dict(p, challenges=['ironman', 'no_states', 'no_ff'], gameplay_mods=['practice_hp']))
 
+    def test_rewind_modern_controls_turbo_caps_shader_and_guide(self):
+        import guide
+        p = m.fresh()['profiles']['Default']
+        p.update(
+            beetle_rewind=True, control_scheme='Modern Action', turbo_attack=True,
+            cap_hp=12, cap_def=8, cap_mp=15,
+            gameplay_mods=['all_weapons', 'inf_mp'],
+            guide_done=['c_spirit', 'm_shields'],
+        )
+        m.check(p)
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d).resolve()
+            cfg = beetle.compile_config(root, root / 'sys', root / 'sav', root / 'core.cfg', root / 'cheats' / 'g.cht', p)
+            self.assertIn('rewind_enable = "true"', cfg)
+            self.assertIn('input_rewind = "r"', cfg)
+            self.assertIn('input_player1_turbo = "t"', cfg)
+            self.assertIn('input_player1_up = "w"', cfg)
+            self.assertIn('input_player1_b = "j"', cfg)
+            # Veteran/Ironman locks out rewind
+            vet = dict(p, challenges=['no_states'], gameplay_mods=[])
+            cfg_vet = beetle.compile_config(root, root / 'sys', root / 'sav', root / 'core.cfg', root / 'cheats' / 'g.cht', vet)
+            self.assertIn('rewind_enable = "false"', cfg_vet)
+            self.assertIn('input_rewind = "nul"', cfg_vet)
+        # Built-in Reforged Cinematic Slang shader resolves directly from repo
+        builtin = beetle.shader_path(Path('retroarch.exe'), 'reforged-cinematic')
+        self.assertIsNotNone(builtin)
+        self.assertTrue(builtin.is_file())
+        # Custom caps compile cleanly into effective cheats
+        ra_cht = diff.compile_retroarch_cht(diff.effective_cheats(p))
+        self.assertIn('800C0F04 000C', ra_cht)
+        self.assertIn('80095C98 0008', ra_cht)
+        self.assertIn('801C981E 000F', ra_cht)
+        self.assertIn('801C9140 FFFF', ra_cht)
+        # Guide progress counter
+        done_n, total_n = guide.progress_count(p['guide_done'])
+        self.assertEqual(done_n, 2)
+        self.assertGreater(total_n, 10)
+
 
 class BeetleDesktopUI(unittest.TestCase):
     def test_beetle_layout_all_pages_fit_minimum_size(self):

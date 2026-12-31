@@ -41,7 +41,8 @@ CHOICES = {
     'beetle_cpu': ['100%(native)', '120%', '150%', '200%'],
     'beetle_aspect': ['4:3', '16:9', '21:9'],
     'beetle_depth': ['16bpp(native)', '32bpp'],
-    'beetle_shader': ['none', 'sharpen', 'crt-geom', 'crt-lottes', 'scalefx'],
+    'beetle_shader': ['none', 'reforged-cinematic', 'sharpen', 'crt-geom', 'crt-lottes', 'scalefx'],
+    'control_scheme': ['Classic', 'Modern Action'],
 }
 DEFAULT = dict(
     preset='Original', scale=1, filter='Nearest', color='Unscaled', features=[],
@@ -56,8 +57,10 @@ DEFAULT = dict(
     beetle_cpu='100%(native)', beetle_depth='32bpp', beetle_ssaa=False,
     beetle_gte_oc=True, beetle_cd_precache=True, beetle_shader='none',
     beetle_replace_tex=False, beetle_dump_tex=False, beetle_tex_quality=0,
+    beetle_rewind=False, control_scheme='Classic', turbo_attack=False,
     fast_boot=False, analog_dpad=True,
     difficulty='Standard', challenges=[], gameplay_mods=[], custom_cheats=[],
+    cap_hp=0, cap_def=0, cap_mp=0, guide_done=[],
     backup_limit=15,
 )
 
@@ -116,6 +119,10 @@ def check(p):
         raise ValueError('Invalid difficulty preset.')
     if not (0 <= p['beetle_tex_quality'] <= 100):
         raise ValueError('Texture quality must be between 0 and 100.')
+    if not (0 <= p['cap_hp'] <= 30) or not (0 <= p['cap_def'] <= 255) or not (0 <= p['cap_mp'] <= 999):
+        raise ValueError('Custom stat cap out of range.')
+    if not all(isinstance(k, str) for k in p['guide_done']):
+        raise ValueError('Invalid guide checklist.')
     if not all(isinstance(k, str) for k in p['features']):
         raise ValueError('Invalid feature list.')
     active = set(p['features'])

@@ -17,6 +17,7 @@ import mednafen
 import beetle
 import difficulty as diff
 import textures as tex
+import guide
 
 INK, BG, PANEL, FIELD = '#07121e', '#0c1a29', '#14273a', '#203951'
 GOLD, WHITE, MUTED = '#f2cb85', '#fff4da', '#afc6d6'
@@ -102,7 +103,11 @@ class App(tk.Tk):
         nav.pack(fill='x')
         nav.pack_propagate(False)
         label(nav, '  ✧  ', 30, GOLD, 'Segoe UI Symbol').pack(side='left', padx=6)
-        label(nav, VERSION, 13, MUTED).pack(side='right', padx=20)
+        label(nav, VERSION, 13, MUTED).pack(side='right', padx=14)
+        g_btn = button(nav, 'Guide', self.open_guide, padx=10)
+        g_btn.configure(bg=INK, fg=GOLD)
+        g_btn.bind('<Leave>', lambda e: e.widget.configure(bg=INK))
+        g_btn.pack(side='right', padx=2)
         for name in PAGES if self.db['paths'][0] else ['Setup']:
             b = button(nav, name, lambda n=name: self.show(n), padx=10)
             b.configure(bg=INK, fg=GOLD if name == page else MUTED)
@@ -566,11 +571,13 @@ class App(tk.Tk):
         r = self.row('Challenges')
         self.switches(r, [(k, v['label']) for k, v in diff.CHALLENGES.items()])
         mods_n = len(p['gameplay_mods'])
+        caps_n = sum(1 for k in ('cap_hp', 'cap_def', 'cap_mp') if p[k] > 0)
         active_n = len(diff.active_cheats(p))
         total_n = len(p['custom_cheats'])
-        r = self.row(f'Balance & QoL mods: {mods_n} active   ·   Custom codes: {active_n}/{total_n}')
-        button(r, 'Manage cheats…', self.open_cheats).pack(side='right', padx=(4, 10))
-        button(r, 'Balance & QoL mods…', self.open_modifiers, True).pack(side='right', padx=4)
+        r = self.row(f'Mods: {mods_n}   ·   Custom caps: {caps_n}   ·   Codes: {active_n}/{total_n}')
+        button(r, 'Manage cheats…', self.open_cheats, padx=8).pack(side='right', padx=(4, 10))
+        button(r, 'Custom caps…', self.open_caps, padx=8).pack(side='right', padx=4)
+        button(r, 'Balance & QoL mods…', self.open_modifiers, True, padx=8).pack(side='right', padx=4)
         cheat_note = (
             'Beetle PSX HW compiles all active GameShark codes (including D0/E0 conditionals) into auto-loaded .cht files.'
             if self.is_beetle else
@@ -625,6 +632,102 @@ class App(tk.Tk):
 
         refresh()
         button(frame, 'Close', win.destroy).pack(anchor='e')
+
+    def open_caps(self):
+        win = tk.Toplevel(self)
+        win.title('Custom Difficulty Stat Caps (SLUS-00597)')
+        win.geometry('520x340')
+        win.configure(bg=BG)
+        win.transient(self)
+        win.grab_set()
+
+        frame = tk.Frame(win, bg=BG)
+        frame.pack(fill='both', expand=True, padx=20, pady=14)
+        label(frame, 'Custom Difficulty Stat Caps', 22, WHITE, 'Georgia').pack(anchor='w', pady=(0, 4))
+        label(frame, 'Set 0 to disable a cap. Values compile to GameShark codes automatically.', 12, MUTED).pack(anchor='w', pady=(0, 10))
+
+        vars_map = {}
+        specs = [
+            ('cap_hp', 'Battle HP Cap (0 = off, 5–30)', 30),
+            ('cap_def', 'Defense Cap (0 = off, 1–255)', 255),
+            ('cap_mp', 'MP Cap (0 = off, 1–999)', 999),
+        ]
+        for key, title, hi in specs:
+            r = tk.Frame(frame, bg=PANEL)
+            r.pack(fill='x', pady=4, ipady=4)
+            label(r, title, 14, WHITE).pack(side='left', padx=12)
+            v = tk.IntVar(value=self.profile[key])
+            vars_map[key] = v
+            tk.Spinbox(r, from_=0, to=hi, textvariable=v, width=6, font=('Segoe UI', -14),
+                       bg=FIELD, fg=WHITE, buttonbackground=FIELD, relief='flat').pack(side='right', padx=12)
+
+        def save_caps():
+            p = deepcopy(self.profile)
+            for key, _, _ in specs:
+                p[key] = int(vars_map[key].get())
+            if any(p[k] > 0 for k in ('cap_hp', 'cap_def', 'cap_mp')):
+                p['difficulty'] = 'Custom'
+            self.apply(p)
+            win.destroy()
+
+        def clear_caps():
+            for v in vars_map.values():
+                v.set(0)
+
+        bar = tk.Frame(frame, bg=BG)
+        bar.pack(fill='x', pady=(14, 0))
+        button(bar, 'Save caps', save_caps, True).pack(side='left')
+        button(bar, 'Clear all', clear_caps).pack(side='left', padx=8)
+        button(bar, 'Cancel', win.destroy).pack(side='right')
+
+    def open_guide(self):
+        win = tk.Toplevel(self)
+        win.title('Granstream Companion Guide & Missables Tracker')
+        win.geometry('720x540')
+        win.configure(bg=BG)
+
+        frame = tk.Frame(win, bg=BG)
+        frame.pack(fill='both', expand=True, padx=20, pady=14)
+        done_n, total_n = guide.progress_count(self.profile['guide_done'])
+        header = label(frame, f'Companion Guide  ·  {done_n}/{total_n} completed', 22, WHITE, 'Georgia')
+        header.pack(anchor='w', pady=(0, 8))
+
+        canvas = tk.Canvas(frame, bg=BG, highlightthickness=0)
+        scroll = ttk.Scrollbar(frame, orient='vertical', command=canvas.yview)
+        inner = tk.Frame(canvas, bg=BG)
+        inner.bind('<Configure>', lambda e: canvas.configure(scrollregion=canvas.bbox('all')))
+        canvas.create_window((0, 0), window=inner, anchor='nw')
+        canvas.configure(yscrollcommand=scroll.set)
+        canvas.pack(side='left', fill='both', expand=True)
+        scroll.pack(side='right', fill='y')
+
+        def refresh():
+            for w in inner.winfo_children():
+                w.destroy()
+            done = set(self.profile['guide_done'])
+            d_n, t_n = guide.progress_count(done)
+            header.configure(text=f'Companion Guide  ·  {d_n}/{t_n} completed')
+            for sec_title, items in guide.SECTIONS:
+                label(inner, sec_title, 15, GOLD, 'Georgia').pack(anchor='w', pady=(8, 4))
+                for item_id, text in items:
+                    checked = item_id in done
+                    r = tk.Frame(inner, bg=PANEL)
+                    r.pack(fill='x', pady=2, ipady=2)
+                    button(r, '✓' if checked else '○', lambda i=item_id: toggle(i), checked, width=2, padx=4).pack(side='left', padx=6)
+                    label(r, text, 13, MUTED if checked else WHITE).pack(side='left', padx=6)
+
+        def toggle(item_id):
+            p = deepcopy(self.profile)
+            done = set(p['guide_done'])
+            if item_id in done:
+                done.discard(item_id)
+            else:
+                done.add(item_id)
+            p['guide_done'] = sorted(done)
+            self.apply(p)
+            refresh()
+
+        refresh()
 
     def open_cheats(self):
         win = tk.Toplevel(self)
@@ -698,7 +801,9 @@ class App(tk.Tk):
             self.choice(r, 'speed', width=8, display=lambda v: f'{v}×')
             if 'no_ff' in challenges or 'ironman' in challenges:
                 label(r, 'Locked to 1× by active challenge', 13, GOLD).pack(side='left', padx=10)
-            self.actions(('Edit keyboard bindings…', self.open_keybinds), ('Reset bindings', self.reset_med_keys))
+            self.actions(('Edit keyboard bindings…', self.open_keybinds),
+                         ('Modern Action preset', lambda: self.apply_med_keys(mednafen.MODERN_KEYS, 'Modern Action')),
+                         ('Classic preset', lambda: self.apply_med_keys(mednafen.DEFAULT_KEYS, 'Classic')))
             b = mednafen.read_bindings(mednafen.config_path(self.db['paths'][2]))
             k = mednafen.key_label
             self.hint(f"Move: {k(b['up'])}/{k(b['down'])}/{k(b['left'])}/{k(b['right'])}   •   "
@@ -709,14 +814,22 @@ class App(tk.Tk):
             self.hint('F9   Screenshot      •      Alt + Enter   Fullscreen      •      F12   Exit      •      Grave   Fast-forward')
             return
         if self.is_beetle:
-            r = self.row('Fast-forward multiplier')
-            self.choice(r, 'speed', width=8, display=lambda v: f'{v}×')
+            r = self.row('Layout & Speed')
+            self.choice(r, 'control_scheme', width=14)
+            label(r, 'FF:', 13, MUTED).pack(side='left', padx=(8, 0))
+            self.choice(r, 'speed', width=6, display=lambda v: f'{v}×')
             if 'no_ff' in challenges or 'ironman' in challenges:
-                label(r, 'Locked to 1× by active challenge', 13, GOLD).pack(side='left', padx=10)
-            self.switches(self.row('QoL & States'), [('analog_dpad', 'Left analog → D-pad'), ('states', 'F1 load / F2 save state')])
-            self.hint('Enter   Start     •     Backspace   Select     •     Arrows   D-pad     •     K / L / J / I   Cross / Circle / Square / Triangle')
-            self.hint('Q / E   L1 / R1      •      1 / 3   L2 / R2      •      Controllers auto-configure via RetroArch')
-            self.hint('F5   Pause      •      F6 / ~   Fast-forward      •      F10   Screenshot      •      F11   Fullscreen      •      F12   Exit')
+                label(r, '(1× locked)', 12, GOLD).pack(side='left', padx=6)
+            self.switches(self.row('QoL & States'), [
+                ('analog_dpad', 'Analog → D-pad'), ('beetle_rewind', 'Rewind (R)'),
+                ('turbo_attack', 'Turbo (T)'), ('states', 'F1/F2 states'),
+            ])
+            if self.profile['control_scheme'] == 'Modern Action':
+                self.hint('Modern Action: WASD move • J Attack (Cross) • K Guard (Circle) • U/I Square/Tri • Shift/Space L1/R1 • Q/E L2/R2')
+            else:
+                self.hint('Classic: Arrows move • K/L/J/I Cross/Circle/Square/Tri • Q/E L1/R1 • 1/3 L2/R2 • Enter/Backspace Start/Select')
+            self.hint('R   Rewind (disabled in Ironman/Veteran)   •   T   Turbo Attack   •   Controllers auto-configure via RetroArch')
+            self.hint('F5   Pause   •   F6 / ~   Fast-forward   •   F10   Screenshot   •   F11   Fullscreen   •   F12   Exit')
             return
         self.choice(self.row('Player 1   ·   Digital pad'), 'pad')
         self.choice(self.row('Fast-forward multiplier'), 'speed')
@@ -727,11 +840,14 @@ class App(tk.Tk):
         self.hint('F5   Pause      •      F6   Fast-forward      •      F10   Screenshot      •      F11   Fullscreen')
         self.hint('Mouse left / middle / right   Cross / Start / Down     •     Wheel   Move     •     Save at crystals for lasting progress.')
 
-    def reset_med_keys(self):
+    def apply_med_keys(self, mapping, label_name):
         cfg = mednafen.config_path(self.db['paths'][2])
-        mednafen.write_bindings(mednafen.DEFAULT_KEYS, cfg)
-        self.note = 'Mednafen keyboard bindings reset to defaults'
+        mednafen.write_bindings(mapping, cfg)
+        self.note = f'Mednafen bindings set to {label_name}'
         self.show('Controls')
+
+    def reset_med_keys(self):
+        self.apply_med_keys(mednafen.DEFAULT_KEYS, 'Classic')
 
     def open_keybinds(self):
         cfg = mednafen.config_path(self.db['paths'][2])

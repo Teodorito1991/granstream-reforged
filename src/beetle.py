@@ -12,6 +12,7 @@ PROGRAM = launch.ROOT / 'retroarch' / 'retroarch.exe'
 
 SLANG_SHADERS = {
     'none': None,
+    'reforged-cinematic': 'BUILTIN:reforged-cinematic.slangp',
     'sharpen': 'sharpen/adaptive-sharpen.slangp',
     'crt-geom': 'crt/crt-geom.slangp',
     'crt-lottes': 'crt/crt-lottes.slangp',
@@ -64,6 +65,9 @@ def shader_path(exe, shader_key):
     rel = SLANG_SHADERS.get(shader_key)
     if not rel:
         return None
+    if rel.startswith('BUILTIN:'):
+        candidate = launch.ROOT / 'shaders' / rel.split(':', 1)[1]
+        return candidate if candidate.is_file() else None
     candidate = Path(exe).parent / 'shaders' / 'shaders_slang' / rel
     return candidate if candidate.is_file() else None
 
@@ -147,6 +151,43 @@ def compile_config(data, system_dir, save_dir, core_opts_path, cheat_path, p, sh
     aspect = p.get('beetle_aspect', '16:9' if p.get('beetle_wide', False) else '4:3')
     aspect_idx = {'4:3': '0', '16:9': '1', '21:9': '22'}.get(aspect, '0')
     analog_dpad = '1' if p.get('analog_dpad', True) else '0'
+    rewind_on = bool(p.get('beetle_rewind', False)) and not no_states
+    turbo_on = bool(p.get('turbo_attack', False))
+    modern = p.get('control_scheme', 'Classic') == 'Modern Action'
+    if modern:
+        pad_lines = [
+            'input_player1_up = "w"',
+            'input_player1_down = "s"',
+            'input_player1_left = "a"',
+            'input_player1_right = "d"',
+            'input_player1_b = "j"',
+            'input_player1_a = "k"',
+            'input_player1_y = "u"',
+            'input_player1_x = "i"',
+            'input_player1_l = "shift"',
+            'input_player1_r = "space"',
+            'input_player1_l2 = "q"',
+            'input_player1_r2 = "e"',
+            'input_player1_start = "enter"',
+            'input_player1_select = "tab"',
+        ]
+    else:
+        pad_lines = [
+            'input_player1_up = "up"',
+            'input_player1_down = "down"',
+            'input_player1_left = "left"',
+            'input_player1_right = "right"',
+            'input_player1_b = "k"',
+            'input_player1_a = "l"',
+            'input_player1_y = "j"',
+            'input_player1_x = "i"',
+            'input_player1_l = "q"',
+            'input_player1_r = "e"',
+            'input_player1_l2 = "num1"',
+            'input_player1_r2 = "num3"',
+            'input_player1_start = "enter"',
+            'input_player1_select = "backspace"',
+        ]
     lines = [
         f'video_driver = "{driver}"',
         f'video_fullscreen = "{"true" if p.get("fullscreen") else "false"}"',
@@ -168,21 +209,16 @@ def compile_config(data, system_dir, save_dir, core_opts_path, cheat_path, p, sh
         'apply_cheats_after_load = "true"',
         'savestate_auto_save = "false"',
         'savestate_auto_load = "false"',
+        f'rewind_enable = "{"true" if rewind_on else "false"}"',
+        'rewind_granularity = "2"',
+        'rewind_buffer_size = "40"',
+        f'input_rewind = "{"r" if rewind_on else "nul"}"',
+        f'input_player1_turbo = "{"t" if turbo_on else "nul"}"',
+        'input_turbo_default_button = "0"',
+        'input_turbo_period = "6"',
+        'input_turbo_duty_cycle = "3"',
         f'input_player1_analog_dpad_mode = "{analog_dpad}"',
-        'input_player1_up = "up"',
-        'input_player1_down = "down"',
-        'input_player1_left = "left"',
-        'input_player1_right = "right"',
-        'input_player1_b = "k"',
-        'input_player1_a = "l"',
-        'input_player1_y = "j"',
-        'input_player1_x = "i"',
-        'input_player1_l = "q"',
-        'input_player1_r = "e"',
-        'input_player1_l2 = "num1"',
-        'input_player1_r2 = "num3"',
-        'input_player1_start = "enter"',
-        'input_player1_select = "backspace"',
+        *pad_lines,
         'input_exit_emulator = "f12"',
         'input_screenshot = "f10"',
         'input_toggle_fullscreen = "f11"',
