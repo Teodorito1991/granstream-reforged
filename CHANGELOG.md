@@ -1,3 +1,11 @@
+# v0.5.0-rc.1 · Phase 2 candidate
+
+- Continued from v0.4.0 and kept both current backends. New profiles use Faithful 8× with 4:3 and native clock settings. Remastered and Ultra remain selectable.
+- Added temporary Practice sessions from the active card or backup history. History now previews the saved locations and levels. A second occupied v0.3 card goes into backup history instead of replacing existing progress.
+- Added Story, configurable hold-to-slow, a one-click Original gameplay baseline, and an effective settings report. Existing Standard profiles display as Classic.
+- Stopped automatic RAM writes from imported or local profiles. Kept offline drafts. Native-speed challenges suppress overclocks. PGXP dependencies and Vulkan texture compatibility are resolved on launch. Added optional sprite filtering exclusion.
+- Checked the actual RetroArch build, core option names and disc manifest. Added a headless, read-only guest diagnostic tool for the initial crystal and guardian, updated the guide, and documented [results and limits](docs/PHASE2.md).
+
 # v0.4.0 · Audit fixes and DuckStation removal
 
 **Beetle PSX HW**

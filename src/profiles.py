@@ -1,6 +1,9 @@
 """Versioned profiles and routing to the Beetle PSX HW and Mednafen backends."""
 from pathlib import Path
 import copy
+import tempfile
+import logging
+import cards
 import json
 import launch
 import mednafen
@@ -13,6 +16,7 @@ DATA = HOME / 'SLUS-00597'
 CONFIG = HOME / 'profiles.json'
 CHOICES = {
     'speed': [2, 3, 4, 5],
+    'focus_speed': [100, 75, 50, 25],
     'med_shader': ['none', 'autoipsharper', 'scale2x', 'sabr', 'goat'],
     'med_scale': [2, 3, 4, 5],
     'med_scanlines': [0, 25, 50, 75],
@@ -32,18 +36,14 @@ CHOICES = {
     'control_scheme': ['Classic', 'Modern Action'],
 }
 DEFAULT = dict(
-    speed=3, fullscreen=False, stats=False, states=False,
+    crisp_sprites=False, focus_speed=100, speed=3, fullscreen=False, stats=False, states=False,
     med_preset='Original', med_shader='none', med_scale=3, med_scanlines=0,
     med_stretch='aspect', med_videoip=0,
-    beetle_preset='Remastered', beetle_driver='vulkan', beetle_scale='8x',
-    beetle_filter='JINC2', beetle_dither='disabled',
-    beetle_msaa='4x', beetle_pgxp='memory + CPU', beetle_pgxp_tex=True,
-    beetle_pgxp_vertex=True, beetle_wide=True, beetle_aspect='16:9',
-    beetle_cpu='120%', beetle_depth='32bpp', beetle_ssaa=False,
-    beetle_gte_oc=True, beetle_cd_precache=True, beetle_shader='reforged-cinematic',
+    beetle_preset='Faithful', beetle_driver='vulkan', beetle_wide=False,
+    **beetle.BEETLE_PRESETS['Faithful'],
     beetle_replace_tex=False, beetle_dump_tex=False, beetle_tex_quality=0,
-    beetle_rewind=True, control_scheme='Classic', turbo_attack=False,
-    fast_boot=True, analog_dpad=True,
+    beetle_rewind=False, control_scheme='Classic', turbo_attack=False,
+    fast_boot=False, analog_dpad=True,
     difficulty='Standard', challenges=[], gameplay_mods=[], custom_cheats=[],
     cap_hp=0, cap_def=0, cap_mp=0, guide_done=[],
     backup_limit=15,
@@ -153,14 +153,80 @@ def verify(paths):
     if mednafen.selected(paths):
         return mednafen.verify(paths, DATA)
     if beetle.selected(paths):
-        return beetle.verify(paths, DATA)
+        result = beetle.verify(paths, DATA)
+        beetle.check_build(result[0], DEFAULT)
+        return result
     raise ValueError('Select retroarch.exe (Beetle PSX HW) or the private mednafen.exe.')
 
 
-def run(paths, p):
-    exe, cue, bios, data = verify(paths)
+
+def original(p):
+    clean = copy.deepcopy(p)
+    diff.apply_preset(clean, 'Standard')
+    beetle_preset(clean, 'Original')
+    med_preset(clean, 'Original')
+    clean.update(crisp_sprites=False, fast_boot=False, beetle_rewind=False, turbo_attack=False, states=False,
+                 beetle_wide=False, beetle_replace_tex=False, beetle_dump_tex=False,
+                 beetle_tex_quality=0, stats=False)
+    return clean
+
+
+def resolve(p, backend):
+    # Never mutate a saved profile to satisfy a temporary backend or challenge constraint.
     check(p)
-    if mednafen.selected(paths):
-        cheats_on = diff.sync_mednafen_cheats(exe.parent, diff.effective_cheats(p))
-        return mednafen.run(exe, cue, bios, data, p, cheats_enabled=cheats_on)
-    return beetle.run(exe, cue, bios, data, p)
+    spec = diff.MANIFEST
+    if (spec.get('schema') != 1 or spec.get('serial') != 'SLUS-00597'
+            or spec.get('track') != launch.DISC or backend not in ('beetle','mednafen')
+            or backend not in spec.get('backends', [])):
+        raise ValueError('Unsupported backend or disc manifest.')
+    out = copy.deepcopy(p)
+    notes = []
+    if diff.effective_cheats(p):
+        notes.append('RAM edits are drafts only. No codes applied.')
+    out.update(cap_hp=0, cap_mp=0, cap_def=0, gameplay_mods=[], custom_cheats=[])
+    if 'no_ff' in p['challenges']:
+        out.update(focus_speed=100, beetle_cpu='100%(native)', beetle_gte_oc=False)
+        notes.append('Native timing locked by challenge.')
+    if 'no_states' in p['challenges']:
+        out.update(states=False, beetle_rewind=False)
+        notes.append('State and rewind shortcuts disabled.')
+    if backend == 'beetle':
+        if out['beetle_driver'] != 'vulkan' and (out['beetle_dump_tex'] or out['beetle_replace_tex']):
+            out.update(beetle_dump_tex=False, beetle_replace_tex=False)
+            notes.append('HD textures require Vulkan. Texture features paused.')
+        if out['beetle_pgxp'] == 'disabled':
+            out.update(beetle_pgxp_tex=False, beetle_pgxp_vertex=False)
+        if out['beetle_aspect'] != '4:3':
+            notes.append('Experimental wide mode stretches menus and HUD.')
+        if out['beetle_cpu'] != '100%(native)' or out['beetle_gte_oc']:
+            notes.append('Experimental overclock may change game timing.')
+        if out['crisp_sprites'] and out['beetle_filter'] != 'nearest':
+            notes.append('Experimental sprite filtering exclusion. Sprite textures bypass smoothing.')
+    if out['focus_speed'] < 100:
+        key = 'F7' if backend == 'beetle' else 'the Mednafen slow key'
+        notes.append(f"Hold {key} for {out['focus_speed']}% speed.")
+    return out, notes
+
+
+def run(paths, p, rehearsal=None):
+    exe, cue, bios, data = verify(paths)
+    backend = backend_of(paths)
+    settings, notes = resolve(p, backend)
+    logging.info('Launch %s rehearsal=%s %s', backend, rehearsal is not None, ' '.join(notes))
+
+    def play(root, practice=False):
+        if backend == 'mednafen':
+            return mednafen.run(exe, cue, bios, root, settings, cheats_enabled=False,
+                                private_home=root / 'home' if practice else None)
+        return beetle.run(exe, cue, bios, root, settings)
+
+    if rehearsal is None:
+        return play(data)
+    if not cards.count(rehearsal):
+        raise ValueError('Rehearsal needs an occupied memory card.')
+    settings.update(beetle_dump_tex=False, backup_limit=0)
+    with launch.locked(data), tempfile.TemporaryDirectory(prefix='practice-', dir=data) as temp:
+        root = Path(temp).resolve()
+        target = mednafen.card(root) if backend == 'mednafen' else beetle.card(root, cue)
+        cards.atomic(target.path, rehearsal)
+        return play(root, practice=True)

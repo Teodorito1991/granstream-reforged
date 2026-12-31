@@ -209,7 +209,11 @@ class Card:
         items = []
         for path in sorted(paths, key=lambda f: f.name, reverse=True):
             try:
-                items.append(dict(path=path, mtime=path.stat().st_mtime, saves=count(read(path)),
+                titles = [s['title'] for s in list_slots(read(path)) if s['used']]
+                summary = '   /   '.join(titles[:2])[:78]
+                if len(titles) > 2:
+                    summary += f'   +{len(titles)-2}'
+                items.append(dict(path=path, mtime=path.stat().st_mtime, saves=len(titles), summary=summary,
                                   shared=path.parent != self.backups))
             except (OSError, ValueError):
                 continue

@@ -74,6 +74,10 @@ BEETLE_PRESETS = {
 }
 
 
+BEETLE_PRESETS['Faithful'] = dict(BEETLE_PRESETS['Enhanced'], beetle_scale='8x',
+                                   beetle_gte_oc=False, beetle_msaa='1x')
+
+
 def selected(paths):
     return Path(paths[2]).name.lower() == 'retroarch.exe'
 
@@ -119,7 +123,17 @@ def adopt_sorted_card(slot, limit=0):
         return False
     if useful:
         if slot.path.exists():
-            slot.preserve(limit=limit)
+            try:
+                current = cards.read(slot.path)
+            except ValueError:
+                slot.preserve(limit=limit)
+            else:
+                if cards.count(current) and current != raw:
+                    # Do not let an older sorted card replace a live playthrough.
+                    cards.atomic(slot._backup_path(), raw)
+                    stray.replace(stray.with_name(f'{stray.name}.{time.time_ns()}.adopted'))
+                    return False
+                slot.preserve(limit=limit)
         cards.atomic(slot.path, raw)
     stray.replace(stray.with_name(f'{stray.name}.{time.time_ns()}.adopted'))
     return useful
@@ -140,6 +154,20 @@ def verify(paths, data):
     return exe, cue, bios, data
 
 
+FRONTEND_SHA256 = '1dc5d6296adafd6ef5ed2b08001f47e647ee63d6323d09c4e50b878966ad84c4'
+
+
+def check_build(exe, settings):
+    # Nightlies rotate. Check advertised option names without executing an unknown core to probe it.
+    if launch.digest(exe) != FRONTEND_SHA256:
+        raise ValueError('This profile targets the RetroArch 1.20.0 x64 build from Setup. Select it or use Mednafen.')
+    image = core_path(exe).read_bytes()
+    missing = [line.split()[0] for line in compile_core_options(settings).splitlines()
+               if line.split()[0].encode('ascii') not in image]
+    if missing:
+        raise ValueError('Incompatible Beetle core. Missing ' + ', '.join(missing[:3]) + '. Use Setup or Mednafen.')
+
+
 def compile_core_options(p):
     renderer = VIDEO_DRIVERS[p.get('beetle_driver', 'vulkan')][1]
     pgxp = p.get('beetle_pgxp', 'memory only')
@@ -158,6 +186,7 @@ def compile_core_options(p):
         'beetle_psx_hw_internal_resolution': p.get('beetle_scale', '4x'),
         'beetle_psx_hw_depth': p.get('beetle_depth', '32bpp'),
         'beetle_psx_hw_filter': p.get('beetle_filter', 'bilinear'),
+        'beetle_psx_hw_filter_exclude_sprite': 'all' if p.get('crisp_sprites') else 'disabled',
         'beetle_psx_hw_dither_mode': p.get('beetle_dither', 'internal resolution'),
         'beetle_psx_hw_msaa': p.get('beetle_msaa', '2x'),
         'beetle_psx_hw_super_sampling': 'enabled' if p.get('beetle_ssaa', False) else 'disabled',
@@ -166,9 +195,6 @@ def compile_core_options(p):
         'beetle_psx_hw_pgxp_texture': pgxp_tex,
         'beetle_psx_hw_pgxp_vertex': pgxp_vtx,
         'beetle_psx_hw_widescreen_hint': f'enabled ({wide_ratio})' if wide == 'enabled' else 'disabled',
-        # Core builds before the option was renamed. RetroArch drops keys a core does not define.
-        'beetle_psx_hw_widescreen_hack': wide,
-        'beetle_psx_hw_widescreen_hack_aspect_ratio': wide_ratio,
         'beetle_psx_hw_cpu_freq_scale': p.get('beetle_cpu', '100%(native)').removesuffix('(native)'),
         'beetle_psx_hw_gte_overclock': 'enabled' if p.get('beetle_gte_oc', True) else 'disabled',
         'beetle_psx_hw_cd_access_method': 'precache' if p.get('beetle_cd_precache', True) else 'sync',
@@ -202,6 +228,9 @@ def compile_config(data, system_dir, save_dir, core_opts_path, cheats_dir, p, sh
     states_on = bool(p.get('states')) and not no_states
     hotkeys = dict.fromkeys(HOTKEYS, 'nul')
     hotkeys.update(menu_toggle='f1', exit_emulator='f12', screenshot='f10', toggle_fullscreen='f11', pause_toggle='f5')
+    focus = 100 if no_ff else p.get('focus_speed', 100)
+    if focus < 100:
+        hotkeys['hold_slowmotion'] = 'f7'
     if not no_ff:
         hotkeys.update(toggle_fast_forward='f6', hold_fast_forward='tilde')
     analog_dpad = '1' if p.get('analog_dpad', True) else '0'
@@ -282,7 +311,8 @@ def compile_config(data, system_dir, save_dir, core_opts_path, cheats_dir, p, sh
         'frontend_log_level = "1"',
         'libretro_log_level = "1"',
         f'fastforward_ratio = "{speed:.1f}"',
-        'apply_cheats_after_load = "true"',
+        f'slowmotion_ratio = "{100/focus:.6f}"',
+        'apply_cheats_after_load = "false"',
         'savestate_auto_save = "false"',
         'savestate_auto_load = "false"',
         f'rewind_enable = "{"true" if rewind_on else "false"}"',
@@ -319,11 +349,9 @@ def run(exe, cue, bios, data, p):
     with launch.locked(data):
         bdir = data / 'beetle'
         sys_dir = bdir / 'system'
-        # RetroArch loads <cheat_database_path>/<core name>/<content name>.cht on boot.
-        cheats_dir = bdir / 'cheats'
-        core_cheats = cheats_dir / CORE_LABEL
+        cheats_dir = bdir / 'no-auto-cheats'
         logs_dir = bdir / 'logs'
-        for d in (sys_dir, core_cheats, logs_dir, bdir / 'states', data / 'screenshots'):
+        for d in (sys_dir, cheats_dir, logs_dir, bdir / 'states', data / 'screenshots'):
             d.mkdir(parents=True, exist_ok=True)
         # Stage verified US BIOS under the exact filename Beetle PSX HW expects
         target_bios = sys_dir / 'scph5501.bin'
@@ -339,14 +367,7 @@ def run(exe, cue, bios, data, p):
         core_opts = bdir / 'retroarch-core-options.cfg'
         cards.atomic(core_opts, compile_core_options(p).encode('utf-8'))
 
-        (cheats_dir / (cue.stem + '.cht')).unlink(missing_ok=True)  # v0.3.0 location, never read
-        cht_file = core_cheats / (cue.stem + '.cht')
-        active = diff.effective_cheats(p)
-        if active:
-            cards.atomic(cht_file, diff.compile_retroarch_cht(active).encode('utf-8'))
-        elif cht_file.is_file():
-            cht_file.unlink()
-
+        # Old .cht files may belong to the player. Keep them intact and use an empty path.
         shader_file = shader_path(exe, p.get('beetle_shader', 'none'))
         cfg_path = bdir / 'retroarch.cfg'
         cards.atomic(cfg_path, compile_config(data, sys_dir, slot.path.parent, core_opts, cheats_dir, p, shader_file).encode('utf-8'))

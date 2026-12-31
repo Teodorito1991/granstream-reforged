@@ -1,12 +1,14 @@
-# Difficulty and cheat manifest
+# Enhancement contract · v0.5.0-rc.1
 
-difficulty.json holds the difficulty presets, launcher-enforced challenges and opt-in RAM modifiers for SLUS-00597. The launcher reads it as trusted source. Profiles can only name entries that exist here. Optional requires and conflicts list other keys.
+The trusted difficulty.json manifest pins schema, disc serial, exact track SHA-256 and supported backends. Challenge dependencies and modifier exclusions are checked by difficulty.py. profiles.resolve produces a copy of the active settings and a list of explanations. Both the launch path and Effective settings use this resolver. Review [the runtime evidence](../docs/PHASE2.md) before changing any gameplay policy.
 
-Modifier codes use GameShark notation: 30 and 80 writes, each optionally preceded by D0–D3 or E0–E3 conditions. src/difficulty.py compiles them for both backends:
+| Category | Behavior |
+|---|---|
+| Stable controls | Reaction time is an optional hold control. The allowed speeds are 25%, 50%, 75% and 100% (off). Native-speed challenges suppress it and reset emulated CPU and GTE timing. Crystal-only rules remove state and rewind shortcuts. |
+| Compatibility | Mednafen uses its own arguments. Beetle requires the tested RetroArch executable and expected option keys in the DLL. Texture tracking is paused without Vulkan. Turning PGXP off suppresses its dependent settings. |
+| Experimental | Widescreen, overclocks, sprite filtering exclusion, replacement textures and post-processing require further scene tests. These options can be disabled. |
+| Unverified | Personal codes, caps and built-in GameShark entries are draft data only. Both automatic execution paths are disabled. The offline compilers remain available for validation tests. |
 
-- **Beetle PSX HW** reads `local/SLUS-00597/beetle/cheats/Beetle PSX HW/<cue name>.cht`. RetroArch looks only in a folder named after the core.
-- **Mednafen** reads mednafen/cheats/psx.cht. Cheats must sit under a header with the disc's layout MD5, and each cheat is followed by a condition line that may be blank. Reforged replaces only lines tagged [Reforged] and keeps yours.
+Imported legacy selections can still be inspected and exported. Normal and Practice launches remove all RAM write requests from the effective copy. RetroArch uses an empty cheat path with automatic application disabled. Mednafen starts with cheats disabled. Existing personal files are preserved. Manually loading external codes outside Reforged bypasses these safeguards.
 
-Codes write every frame. To limit a stat, use a D3 (greater than) condition. A bare 80 write refills the stat instead.
-
-Codes change memory while the game runs. The disc image is never modified. No patch payloads or game data are included.
+Use Difficulty → Original gameplay to return to stock graphics, timing, controls assistance and balance. Undo restores one prior edit in memory. Keep separate memory-card backups when moving between releases.

@@ -363,6 +363,24 @@ class Windows(unittest.TestCase):
             win.update()
             self.assertLessEqual(inner.winfo_rooty() + inner.winfo_height(), c.winfo_rooty() + c.winfo_height() + 1)
 
+    def test_practice_confirmation_and_report(self):
+        card = self.a.active_card()
+        raw = bytes(fixture('Crystal'))
+        cards.atomic(card.path, raw)
+        with patch.object(app.msg, 'askyesno', return_value=False), patch.object(m, 'run') as run:
+            self.a.practice(card.path)
+            run.assert_not_called()
+        with patch.object(app.msg, 'askyesno', return_value=True), patch.object(m, 'run', return_value=45) as run:
+            self.a.practice(card.path)
+            self.until(lambda: not self.a.busy)
+            self.assertEqual(run.call_args.kwargs['rehearsal'], raw)
+            self.assertEqual(self.a.db['seconds'], 0)
+        self.a.show('Difficulty')
+        self.a.change('difficulty', 'Story')
+        self.a.report()
+        self.a.update()
+        self.assert_usable(self.window())
+
     def test_dialog_survives_its_own_change(self):
         self.a.open_modifiers()
         win = self.window()

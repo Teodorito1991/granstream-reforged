@@ -2,7 +2,7 @@
 
 ## Fresh installation
 
-Use the [Windows installer](https://github.com/Teodorito1991/granstream-reforged/releases/latest). GitHub’s source archives are for development. The EXE is unsigned. Compare the output of `Get-FileHash .\Reforged-Setup-0.4.0.exe -Algorithm SHA256` with SHA256SUMS.txt before running it. Stop if they differ.
+Use the candidate EXE distributed with this build. The GitHub latest link refers to the previous stable release. GitHub’s source archives are for development. The EXE is unsigned. Compare the output of `Get-FileHash .\Reforged-Setup-0.5.0-rc.1.exe -Algorithm SHA256` with SHA256SUMS.txt before running it. Stop if they differ.
 
 Use a 64-bit Windows 10 or 11 installation with .NET Framework 4.8, Windows tar.exe, a Vulkan or OpenGL driver and internet access to GitHub, files.pythonhosted.org, mednafen.github.io and buildbot.libretro.com. Allow about 2 GB of free space during setup. Setup installs under **%LOCALAPPDATA%\Programs\GranstreamReforged** and creates **Granstream Reforged** in Start. No global PATH edit or administrator install is required. Launch Reforged.cmd from the folder if shortcut creation fails.
 
@@ -15,7 +15,7 @@ Each download is tried three times. If RetroArch or the core fails, Setup still 
 - The USA disc must match the [track digest and layout](ENVIRONMENT.md). Select the CUE, not the BIN. A different region, multiple tracks or a renamed track missing from the sheet will fail.
 - Mednafen requires the [North American BIOS](https://mednafen.github.io/documentation/psx.html) with SHA-256 `11052b6499e466bbf0a709b1f9cb6834a9418e66680387912451e971cf8a1fef`. Do not rename a different BIOS to match.
 - No controller response? Focus the game. Try Enter, arrows and K. For Mednafen, press Alt + Shift + 1 and follow the prompts. Remaps live in mednafen/mednafen.cfg. RetroArch configures common gamepads itself.
-- No save? Check the active backend. A blank card has no usable save. Mednafen uses local/SLUS-00597/medcards/Reforged.0.mcr. Beetle PSX HW uses local/SLUS-00597/beetlecards. Backups are kept per backend in local/SLUS-00597/backups. v0.3.0 could leave Beetle saves in beetlecards/Beetle PSX HW. The launcher moves them back on start. For DuckStation cards see [the migration note](DUCKSTATION.md). Save states are not interchangeable. Use raw card export and import for migration.
+- No save? Check the active backend. A blank card has no usable save. Mednafen uses local/SLUS-00597/medcards/Reforged.0.mcr. Beetle PSX HW uses local/SLUS-00597/beetlecards. Backups are kept per backend in local/SLUS-00597/backups. v0.3.0 could leave Beetle saves in beetlecards/Beetle PSX HW. The launcher adopts them if the current card has no progress. If both have different progress the older copy appears in Backup history. For DuckStation cards see [the migration note](DUCKSTATION.md). Save states are not interchangeable. Use raw card export and import for migration.
 - Wrong image or crash? Restore defaults, use a window, and inspect Diagnostics. Mednafen logs are in mednafen and RetroArch logs in local/SLUS-00597/beetle/logs. Redact paths and device details before reporting issues.
 
 ## Upgrade or uninstall
@@ -25,6 +25,8 @@ The installer refuses to overwrite an existing folder or shortcut. Close both pr
 For removal, back up your data, close the application, then remove the installation folder and its Start menu shortcut. There is no system service or automatic updater.
 
 ## Verification scope
+
+See [the candidate report](PHASE2.md) for backend tests and limitations. The launcher checks the 1.20.0 x64 RetroArch executable supplied by Setup and looks for required option names in the rolling Beetle core. Choose Mednafen if the build check fails.
 
 The rest of this section describes v0.2.0. The [changelog](../CHANGELOG.md) lists what was checked since.
 

@@ -150,8 +150,10 @@ def arguments(exe, cue, bios, data, p, cheats_enabled=False):
     videoip = str(int(p.get('med_videoip', 0)))
     challenges = set(p.get('challenges', []))
     speed = '1' if ('no_ff' in challenges or 'ironman' in challenges) else str(p['speed'])
+    focus = 100 if 'no_ff' in challenges else p.get('focus_speed', 100)
     args = [
         exe,
+        '-sfspeed', str(focus / 100), '-sftoggle', '0',
         '-psx.bios_na', bios,
         '-filesys.path_sav', card(data).path.parent,
         '-filesys.fname_sav', 'Reforged.%x',
@@ -176,27 +178,33 @@ def arguments(exe, cue, bios, data, p, cheats_enabled=False):
     return args
 
 
-def run(exe, cue, bios, data, p, cheats_enabled=False):
+def run(exe, cue, bios, data, p, cheats_enabled=False, private_home=None):
     with launch.locked(data):
         slot = card(data)
         slot.prepare()
         slot.backup(limit=p.get('backup_limit', 0), routine=True)
         (data / 'screenshots').mkdir(exist_ok=True)
-        cfg = exe.parent / 'mednafen.cfg'
+        home = private_home or exe.parent
+        home.mkdir(parents=True, exist_ok=True)
+        cfg = home / 'mednafen.cfg'
+        if private_home and config_path(exe).is_file():
+            # Keep controller mappings without inheriting paths to real states or cards.
+            lines = config_path(exe).read_bytes().splitlines()
+            cards.atomic(cfg, b''.join(v + b'\n' for v in lines if v.startswith(b'psx.input.port1.gamepad.')))
         if not cfg.exists():
             write_bindings(DEFAULT_KEYS, cfg)
         start = time.monotonic()
-        env = dict(os.environ, MEDNAFEN_HOME=str(exe.parent))
+        env = dict(os.environ, MEDNAFEN_HOME=str(home))
         env.pop('HOME', None)
-        with (exe.parent / 'session.log').open('wb') as output:
+        with (home / 'session.log').open('wb') as output:
             result = subprocess.call(
                 arguments(exe, cue, bios, data, p, cheats_enabled=cheats_enabled),
-                cwd=exe.parent, env=env, stdout=output, stderr=subprocess.STDOUT,
+                cwd=home, env=env, stdout=output, stderr=subprocess.STDOUT,
             )
-        log = (exe.parent / 'session.log').read_text(errors='replace')
-        if not log and (exe.parent / 'stdout.txt').exists():
-            log = (exe.parent / 'stdout.txt').read_text(errors='replace')
-            (exe.parent / 'session.log').write_text(log, encoding='utf-8')
+        log = (home / 'session.log').read_text(errors='replace')
+        if not log and (home / 'stdout.txt').exists():
+            log = (home / 'stdout.txt').read_text(errors='replace')
+            (home / 'session.log').write_text(log, encoding='utf-8')
         if result or 'Using module: psx' not in log or 'Initializing video' not in log:
             raise ValueError('Mednafen startup failed. See Diagnostics.')
         cards.read(slot.path)

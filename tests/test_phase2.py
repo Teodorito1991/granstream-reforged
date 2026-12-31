@@ -111,7 +111,7 @@ class BeetleBackend(unittest.TestCase):
                 res = beetle.verify([str(cue), str(bios), str(exe)], data)
                 self.assertEqual(res[0], exe)
 
-    def test_run_stages_bios_config_cheats_and_card(self):
+    def test_run_stages_bios_config_and_card_without_draft_cheats(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d).resolve()
             data = root / 'runtime'
@@ -138,8 +138,8 @@ class BeetleBackend(unittest.TestCase):
                 self.assertTrue((data / 'beetle/system/scph5501.bin').is_file())
                 self.assertTrue((data / 'beetle/retroarch.cfg').is_file())
                 self.assertTrue((data / 'beetle/retroarch-core-options.cfg').is_file())
-                cht = (data / 'beetle/cheats/Beetle PSX HW/Granstream.cht').read_text(encoding='utf-8')
-                self.assertIn('D0065BCE FFEE+8009A5D4 0010', cht)
+                self.assertEqual(list(data.rglob('*.cht')), [])
+                self.assertIn('apply_cheats_after_load = "false"', (data / 'beetle/retroarch.cfg').read_text())
                 self.assertTrue(beetle.card(data, cue).path.is_file())
 
     def test_gameplay_modifiers_and_conflicts(self):

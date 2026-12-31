@@ -52,6 +52,8 @@ def check_cheats(entries):
             raise ValueError('Incomplete cheat entry.')
         if not isinstance(item['name'], str) or not item['name'].strip() or len(item['name']) > 60:
             raise ValueError('Cheat name must be 1–60 characters.')
+        if not item['name'].isprintable():
+            raise ValueError('Use a single line for the code name.')
         if type(item['enabled']) is not bool:
             raise ValueError('Cheat enabled flag must be boolean.')
         parse_gameshark(item['code'])
@@ -84,6 +86,9 @@ def apply_preset(profile, name):
         profile['custom_cheats'] = [dict(c, enabled=False) for c in profile.get('custom_cheats', [])]
         if 'no_states' in spec['challenges']:
             profile['states'] = False
+        profile['focus_speed'] = 50 if name == 'Story' else 100
+        if 'no_ff' in spec['challenges']:
+            profile.update(beetle_cpu='100%(native)', beetle_gte_oc=False, beetle_preset='Custom')
     profile['difficulty'] = name
 
 

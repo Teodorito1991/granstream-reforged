@@ -26,7 +26,7 @@ import guide
 INK, BG, PANEL, FIELD = '#07121e', '#0c1a29', '#14273a', '#203951'
 GOLD, WHITE, MUTED = '#f2cb85', '#fff4da', '#afc6d6'
 PAGES = ['Home', 'Graphics', 'Difficulty', 'Controls', 'Saves', 'Profiles', 'Diagnostics']
-VERSION = 'v0.4.0'
+VERSION = 'v0.5.0-rc.1'
 
 
 def label(parent, text, size=15, color=WHITE, family='Segoe UI'):
@@ -290,7 +290,7 @@ class App(tk.Tk):
                 subtitle = f"Mednafen   /   {p['med_preset']}  ·  {p['med_scale']}×  ·  {p['difficulty']}"
             else:
                 subtitle = f"Beetle PSX HW   /   {p['beetle_preset']}  ·  {p['beetle_scale']}  ·  {p['beetle_aspect']}  ·  {p['difficulty']}"
-            line(22, subtitle, 17)
+            line(22, subtitle.replace('Standard', 'Classic'), 17)
             canvas.create_window(x, y + 87, anchor='w', window=play, width=155, height=48)
             if n:
                 canvas.create_window(x + 165, y + 87, anchor='w', window=cont, width=155, height=48)
@@ -351,6 +351,8 @@ class App(tk.Tk):
                 p['beetle_driver'] = 'vulkan'  # the only renderer that tracks textures
             if key in ('med_shader', 'med_scale', 'med_scanlines', 'med_stretch', 'med_videoip'):
                 p['med_preset'] = 'Custom'
+            elif key == 'focus_speed':
+                p['difficulty'] = 'Custom'
             elif key in ('beetle_scale', 'beetle_filter', 'beetle_dither', 'beetle_msaa', 'beetle_pgxp',
                          'beetle_pgxp_tex', 'beetle_pgxp_vertex', 'beetle_wide', 'beetle_aspect', 'beetle_cpu',
                          'beetle_depth', 'beetle_ssaa', 'beetle_gte_oc', 'beetle_cd_precache', 'beetle_shader'):
@@ -415,6 +417,7 @@ class App(tk.Tk):
                 ('fullscreen', 'Fullscreen'), ('fast_boot', 'Skip BIOS'),
                 ('beetle_cd_precache', 'CD Precache'), ('stats', 'FPS'),
             ])
+            self.hint('Wide modes stretch HUD and menus. Faithful uses 4:3 and native timing. Overclocks are experimental.')
             self.actions(('HD Texture Studio…', self.open_texture_studio),
                          ('Advanced HD…', self.open_beetle_advanced),
                          ('Restore defaults', self.defaults), ('Undo', self.rollback),
@@ -448,6 +451,7 @@ class App(tk.Tk):
             r1 = add_row('Color & Dither')
             add_combo(r1, 'beetle_depth', 14)
             add_combo(r1, 'beetle_dither', 16)
+            add_toggle(r1, 'crisp_sprites', 'Crisp sprites')
 
             r2 = add_row('3D & Geometry')
             add_toggle(r2, 'beetle_ssaa', 'Supersampling (native-res output)')
@@ -739,33 +743,59 @@ class App(tk.Tk):
         p = self.profile
         r = self.row()
         for k in [*diff.DIFFICULTY_PRESETS, 'Custom']:
-            button(r, k, lambda name=k: self.change('difficulty', name),
+            button(r, 'Classic' if k == 'Standard' else k, lambda name=k: self.change('difficulty', name),
                    p['difficulty'] == k, width=12, padx=10).pack(side='left', padx=5)
         summary = (diff.DIFFICULTY_PRESETS[p['difficulty']]['summary']
                    if p['difficulty'] in diff.DIFFICULTY_PRESETS
-                   else 'Custom mix of challenge rules and GameShark balance codes.')
+                   else 'Choose your own challenge rules and reaction time.')
         self.hint(summary)
+        r = self.row('Reaction time')
+        if 'no_ff' in p['challenges']:
+            label(r, 'Normal speed locked by challenge', 13, GOLD).pack(side='left')
+        else:
+            self.choice(r, 'focus_speed', width=8, display=lambda v: 'Off' if v == 100 else f'{v}%')
+            key = 'backslash (default)' if self.med else 'F7'
+            label(r, f'Hold {key} to slow play. Release for normal speed.', 13, MUTED).pack(side='left')
         r = self.row('Challenges')
         self.switches(r, [(k, v['label']) for k, v in diff.CHALLENGES.items()])
         mods_n = len(p['gameplay_mods'])
         caps_n = sum(1 for k in ('cap_hp', 'cap_def', 'cap_mp') if p[k] > 0)
         active_n = len(diff.active_cheats(p))
         total_n = len(p['custom_cheats'])
-        r = self.row(f'Mods: {mods_n}   ·   Custom caps: {caps_n}   ·   Codes: {active_n}/{total_n}')
+        r = self.row(f'Drafts: {mods_n}   ·   Custom caps: {caps_n}   ·   Codes: {active_n}/{total_n}')
         button(r, 'Manage cheats…', self.open_cheats, padx=8).pack(side='right', padx=(4, 10))
         button(r, 'Custom caps…', self.open_caps, padx=8).pack(side='right', padx=4)
         button(r, 'Balance & QoL mods…', self.open_modifiers, True, padx=8).pack(side='right', padx=4)
-        cheat_note = (
-            'Beetle PSX HW compiles all active GameShark codes (including D0/E0 conditionals) into auto-loaded .cht files.'
-            if not self.med else
-            'Mednafen compiles active 30/80 codes and D/E conditions automatically into cheats/psx.cht (toggle in-game: Alt + T).'
-        )
-        self.hint(cheat_note)
-        self.actions(('Reset to Standard', lambda: self.change('difficulty', 'Standard')), ('Undo', self.rollback))
+        self.hint('RAM edits are saved as drafts only. Neither backend will apply them during play.')
+        self.actions(('Original gameplay', lambda: self.apply(m.original(p))),
+                     ('Undo', self.rollback), ('Effective settings…', self.report))
+
+    def report(self):
+        win, frame = self.dialog('Effective settings', 650, 435, 'Next launch')
+        backend = m.backend_of(self.db['paths'])
+        p, notes = m.resolve(self.profile, backend)
+        box = scroller(frame)
+        lines = [f'SLUS-00597    /    {backend}    /    {p["difficulty"].replace("Standard", "Classic")}',
+                 'Game, firmware and backend files are checked before launch.',
+                 'Automatic cheats off    •    No launcher RAM writes']
+        if self.med:
+            lines += [f"{p['med_scale']}× window   /   {p['med_stretch']}   /   {p['med_shader']}"]
+        else:
+            lines += [f"{p['beetle_scale']}    /    {p['beetle_aspect']}    /    {p['beetle_driver']}    /    {p['beetle_filter']}",
+                      f"PGXP   {p['beetle_pgxp']}    •    CPU   {p['beetle_cpu']}    •    GTE boost   {p['beetle_gte_oc']}"]
+            shader = p['beetle_shader']
+            if shader != 'none' and not beetle.shader_path(Path(self.db['paths'][2]), shader):
+                notes.append('Missing shader. Post-processing skipped.')
+            else:
+                lines.append('Shader    ' + shader)
+        for text in lines + notes:
+            line = label(box, text, 14, GOLD if text in notes else WHITE)
+            line.configure(wraplength=540)
+            line.pack(anchor='w', padx=8, pady=6)
 
     def open_modifiers(self):
         win, frame = self.dialog('In-Game Balance & QoL Modifiers (SLUS-00597)', 700, 460, 'In-Game Balance & QoL Modifiers')
-        label(frame, 'Experimental SLUS-00597 RAM mods compiled to Mednafen psx.cht or Beetle PSX .cht. Never modifies your disc.', 12, MUTED).pack(anchor='w', pady=(0, 10))
+        label(frame, 'Research drafts only. These addresses have not passed progression and save tests.', 12, MUTED).pack(anchor='w', pady=(0, 10))
 
         box = scroller(frame, pady=(0, 10))
 
@@ -805,7 +835,7 @@ class App(tk.Tk):
 
     def open_caps(self):
         win, frame = self.dialog('Custom Difficulty Stat Caps (SLUS-00597)', 540, 340, 'Custom Difficulty Stat Caps')
-        label(frame, 'Set 0 to disable a cap. A stat above its cap is lowered to it, never raised.', 12, MUTED).pack(anchor='w', pady=(0, 10))
+        label(frame, 'Draft only. No stat caps are written during play.', 12, MUTED).pack(anchor='w', pady=(0, 10))
 
         vars_map = {}
         specs = [
@@ -849,7 +879,7 @@ class App(tk.Tk):
             self._guide.lift()
             self._guide.focus_set()
             return
-        win, frame = self.dialog('Granstream Companion Guide & Missables Tracker', 720, 540, modal=False)
+        win, frame = self.dialog('Granstream Companion Guide', 720, 540, modal=False)
         self._guide = win
         header = label(frame, 'Companion Guide', 22, WHITE, 'Georgia')
         header.pack(anchor='w', pady=(0, 8))
@@ -888,7 +918,7 @@ class App(tk.Tk):
 
     def open_cheats(self):
         win, frame = self.dialog('GameShark & Balance Cheats', 680, 440, 'Profile GameShark Codes')
-        label(frame, 'Use 30xxxxxx 00yy or 80xxxxxx yyyy PS1 codes. A D0–D3 or E0–E3 line applies to the code after it.', 13, MUTED).pack(anchor='w', pady=(0, 10))
+        label(frame, 'Draft codes only. Export the profile to retain these notes. No automatic writes.', 13, MUTED).pack(anchor='w', pady=(0, 10))
 
         list_frame = scroller(frame, pady=(0, 10))
 
@@ -960,7 +990,7 @@ class App(tk.Tk):
                       f"Cross/Circle/Square/Tri: {k(b['cross'])}/{k(b['circle'])}/{k(b['square'])}/{k(b['triangle'])}")
             self.hint(f"Start/Select: {k(b['start'])}/{k(b['select'])}   •   "
                       f"L1/R1/L2/R2: {k(b['l1'])}/{k(b['r1'])}/{k(b['l2'])}/{k(b['r2'])}")
-            self.hint('Alt + Shift + 1   Configure gamepad in game      •      Alt + T   Toggle cheats')
+            self.hint('Alt + Shift + 1   Configure gamepad in game      •      Backslash   Slow motion (Story)')
             self.hint('F9   Screenshot      •      Alt + Enter   Fullscreen      •      F12   Exit      •      Grave   Fast-forward')
         else:
             r = self.row('Layout & Speed')
@@ -1166,6 +1196,8 @@ class App(tk.Tk):
                 f'Your memory card currently has {used} occupied slots. Continue anyway?'
             ):
                 return
+        if diff.effective_cheats(self.profile):
+            msg.showinfo('Drafts disabled', 'Old stat edits and personal codes are stored in the profile only. This session uses original combat stats.')
         if continuing:
             msg.showinfo('Continue from memory card', 'Press Start at the title, choose Data Load and select your saved slot.')
 
@@ -1199,7 +1231,8 @@ class App(tk.Tk):
         except (ValueError, OSError) as error:
             self.hint(str(error))
         self.actions(('Manage slots…', self.open_slots), ('Backup history…', self.open_backups),
-                     ('Back up now', lambda: self.manage('backup')))
+                     ('Back up now', lambda: self.manage('backup')),
+                     ('Practice…', lambda: self.practice(self.active_card().path)))
         r = self.actions(('Export card', lambda: self.manage('export')), ('Import card', lambda: self.manage('restore')))
         label(r, 'Keep backups:', 13, MUTED).pack(side='left', padx=(14, 0))
         self.choice(r, 'backup_limit', width=10, display=lambda v: str(v) if v else 'Unlimited')
@@ -1282,9 +1315,35 @@ class App(tk.Tk):
         button(bar, 'Import single slot…', import_one, True).pack(side='left')
         button(bar, 'Close', win.destroy).pack(side='right')
 
+    def practice(self, path, dialog=None):
+        if not path.is_file():
+            raise ValueError('Save at a crystal first or choose a backup with progress.')
+        with launch.locked(m.DATA):
+            raw = cards.read(path)
+        names = [s['title'] for s in cards.list_slots(raw) if s['used']]
+        if not names:
+            raise ValueError('No saved game on this card.')
+        detail = '\n'.join(names[:5])
+        if len(names) > 5:
+            detail += f'\n+ {len(names)-5} more'
+        if not msg.askyesno('Practice from a copy',
+                f'{detail}\n\nChoose Data Load in the game. Saves, states and screenshots from this run '
+                'are discarded on exit. Start practice?', parent=dialog or self):
+            return
+        if dialog:
+            dialog.destroy()
+        paths, profile = list(self.db['paths']), deepcopy(self.profile)
+
+        def done(seconds):
+            self.note = 'Practice ended. Your regular card is unchanged.'
+            self.show('Saves')
+
+        self.worker(lambda: m.run(paths, profile, rehearsal=raw), done,
+                    'Practice   •   Temporary saves only')
+
     def open_backups(self):
         card = self.active_card()
-        win, frame = self.dialog('Backup History', 640, 440, 'Automatic & Manual Backups')
+        win, frame = self.dialog('Backup History', 760, 500, 'Automatic & Manual Backups')
         box = scroller(frame, pady=(0, 10))
         items = card.list_backups()
         if not items:
@@ -1296,7 +1355,11 @@ class App(tk.Tk):
                 stamp = datetime.fromtimestamp(item['mtime']).strftime('%Y-%m-%d %H:%M:%S')
                 label(r, f"{stamp}   ·   {item['saves']} save(s)" + ('   ·   any backend' if item['shared'] else ''), 14, WHITE).pack(side='left', padx=6)
                 if item['saves']:
+                    button(r, 'Practice', lambda p=item['path']: self.practice(p, win), padx=8).pack(side='right', padx=4)
                     button(r, 'Restore', lambda p=item['path']: restore_one(p), padx=8).pack(side='right', padx=4)
+
+                if item['saves']:
+                    label(box, item['summary'], 13, MUTED).pack(anchor='w', padx=16, pady=(0, 6))
 
         def restore_one(path):
             if not msg.askyesno('Restore backup', f'Back up current card and restore {path.name}?', parent=win):
@@ -1430,8 +1493,8 @@ class App(tk.Tk):
         self.actions(('Verify files', lambda: self.validate_files(self.db['paths'])),
                      ('Change paths', lambda: self.show('Setup')),
                      ('Restore defaults', self.defaults),
-                     ('Open logs', lambda: self.folder(log_folder)))
-        self.hint('Mednafen   •   Alt + Shift + 1 for gamepad, Alt + T for cheats.' if self.med
+                     ('Open logs', lambda: self.folder(log_folder)), ('Effective settings', self.report))
+        self.hint('Mednafen   •   Alt + Shift + 1 for gamepad, backslash for Story slow motion.' if self.med
                   else 'Beetle PSX HW   •   Open-source Vulkan/OpenGL HD core via RetroArch. Press F1 in-game for quick menu.')
         self.hint('Visual problems? Restore defaults and use Play for a clean boot. Choose Data Load to recover your save.')
         self.hint('Last emulator log   /   Local only   •   Logs can contain private paths and device information')

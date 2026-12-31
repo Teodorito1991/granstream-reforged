@@ -10,7 +10,7 @@ using System.Windows.Forms;
 
 class Setup {
     const string Product = "Granstream Reforged";
-    const string Version = "0.4.0";
+    const string Version = "0.5.0-rc.1";
     static string temp;
     static string buildbot = "https://buildbot.libretro.com";
     static string sevenZip = "https://github.com/ip7z/7zip/releases/download/24.09/7zr.exe";
@@ -143,7 +143,7 @@ class Setup {
             if (Directory.Exists(target)) throw new Exception("Installation folder already exists. Your files were preserved. See the upgrade guide.\n" + target);
             if (!test && File.Exists(shortcut)) throw new Exception("A Start menu shortcut with this name already exists.");
             if (!test && MessageBox.Show(
-                "Install Reforged v" + Version + " here?\n" + target + "\n\nDownloads private open-source copies of Python, Pillow, RetroArch + Beetle PSX HW (HD 3D + 16:9 + Shaders) and Mednafen. Supply your own US game disc and US BIOS.",
+                "Install Reforged v" + Version + " here?\n" + target + "\n\nDownloads private open-source copies of Python, Pillow, RetroArch + Beetle PSX HW (HD 3D + Shaders) and Mednafen. Supply your own US game disc and US BIOS.",
                 Product, MessageBoxButtons.OKCancel) != DialogResult.OK) return 0;
 
             Directory.CreateDirectory(parent);
@@ -169,7 +169,7 @@ class Setup {
                     Console.WriteLine("Optional Beetle PSX HW install skipped: " + ex.Message);
                     if (!test) {
                         MessageBox.Show(
-                            "Mednafen installed cleanly, but the optional RetroArch / Beetle PSX HW download failed:\n" + ex.Message + "\n\nYou can point to any RetroArch install later in Setup.",
+                            "Mednafen installed cleanly, but the optional RetroArch / Beetle PSX HW download failed:\n" + ex.Message + "\n\nYou can point to a matching RetroArch 1.20.0 x64 install later in Setup.",
                             Product, MessageBoxButtons.OK, MessageBoxIcon.Warning
                         );
                     }

@@ -2,22 +2,35 @@
   "schema": 1,
   "serial": "SLUS-00597",
   "presets": {
+    "Story": {
+      "label": "Story",
+      "summary": "Hold the slow-motion key for extra reaction time. Health, damage and items stay original.",
+      "challenges": [],
+      "modifiers": []
+    },
     "Standard": {
-      "label": "Standard",
-      "summary": "Original PlayStation balance with full launcher convenience.",
+      "label": "Classic",
+      "summary": "Original balance. Use Original gameplay below to reset timing, graphics and assists too.",
       "challenges": [],
       "modifiers": []
     },
     "Veteran": {
       "label": "Veteran",
       "summary": "Save only at green crystals — disables quick-save states and exit auto-resume.",
-      "challenges": ["no_states"],
+      "challenges": [
+        "no_states"
+      ],
       "modifiers": []
     },
     "Nightmare": {
       "label": "Nightmare",
-      "summary": "Full Ironman rules: crystal saves only, authentic 1× speed, single-slot warning.",
-      "challenges": ["ironman", "no_states", "no_ff", "single_slot"],
+      "summary": "Crystal saves, native timing and a warning for multiple slots. The game still permits saving.",
+      "challenges": [
+        "ironman",
+        "no_states",
+        "no_ff",
+        "single_slot"
+      ],
       "modifiers": []
     }
   },
@@ -25,7 +38,10 @@
     "ironman": {
       "label": "Ironman mode",
       "description": "Enforces crystal-only saves and authentic 1× speed, and logs run sessions.",
-      "requires": ["no_states", "no_ff"]
+      "requires": [
+        "no_states",
+        "no_ff"
+      ]
     },
     "no_states": {
       "label": "Crystal saves only",
@@ -44,62 +60,90 @@
     "low_hp_cap": {
       "label": "Fragile Hero (Battle HP cap 15)",
       "kind": "difficulty",
-      "conflicts": ["practice_hp"],
+      "conflicts": [
+        "practice_hp"
+      ],
       "code": "D30C0F04 000F\n800C0F04 000F",
-      "note": "Experimental SLUS-00597 RAM mod: caps in-battle HP gauge at 15/30 so every hit counts."
+      "note": "Observed in one fight. LP recovery and scripted losses need testing.",
+      "status": "unverified"
     },
     "glass_cannon": {
       "label": "Glass Cannon (Low Defense)",
       "kind": "difficulty",
       "code": "D3095C98 000A\n80095C98 000A",
-      "note": "Experimental SLUS-00597 RAM mod: caps Eon's Defense stat at 10 for high-stakes combat."
+      "note": "No independent defense change confirmed this address.",
+      "status": "unverified"
     },
     "low_mp": {
       "label": "Scarce Magic (MP cap 10)",
       "kind": "difficulty",
       "code": "D31C981E 000A\n801C981E 000A",
-      "note": "Experimental SLUS-00597 RAM mod: caps MP at 10 to prevent spell spam."
+      "note": "This field did not follow MP spent in battle.",
+      "status": "unverified"
     },
     "no_grind_gp": {
       "label": "No-Grind Gold (99,999 GP)",
       "kind": "qol",
       "code": "801C915C 869F\n801C915E 0001",
-      "note": "QoL RAM mod: skips gold farming for shops and equipment upgrades."
+      "note": "Matches one status screen. Shopping and save effects are unverified.",
+      "status": "unverified"
     },
     "practice_hp": {
       "label": "Practice Mode (Inf. Battle HP)",
       "kind": "qol",
-      "conflicts": ["low_hp_cap", "ironman"],
+      "conflicts": [
+        "low_hp_cap",
+        "ironman"
+      ],
       "code": "800C0F04 001E",
-      "note": "QoL RAM mod: keeps battle HP full for learning boss patterns (incompatible with Ironman)."
+      "note": "The HP gauge refills on LP loss. A permanent write could prevent a required loss.",
+      "status": "unverified"
     },
     "inf_mp": {
       "label": "Zero-Wait Magic (Max MP)",
       "kind": "qol",
-      "conflicts": ["low_mp", "ironman"],
+      "conflicts": [
+        "low_mp",
+        "ironman"
+      ],
       "code": "801C981E 03E7",
-      "note": "QoL RAM mod: keeps MP full so you can experiment freely with spells."
+      "note": "This field did not follow MP spent in battle.",
+      "status": "unverified"
     },
     "all_weapons": {
       "label": "NG+ Sandbox: All Weapons",
       "kind": "qol",
-      "conflicts": ["ironman"],
+      "conflicts": [
+        "ironman"
+      ],
       "code": "801C9140 FFFF",
-      "note": "NG+ QoL mod: unlocks all weapon slots for build testing and replays."
+      "note": "Inventory flags and story unlocks are unverified.",
+      "status": "unverified"
     },
     "all_shields": {
       "label": "NG+ Sandbox: All Shields",
       "kind": "qol",
-      "conflicts": ["ironman"],
+      "conflicts": [
+        "ironman"
+      ],
       "code": "801C9144 FFFF",
-      "note": "NG+ QoL mod: unlocks all shield slots for build testing and replays."
+      "note": "Inventory flags and story unlocks are unverified.",
+      "status": "unverified"
     },
     "all_armor": {
       "label": "NG+ Sandbox: All Armor",
       "kind": "qol",
-      "conflicts": ["ironman"],
+      "conflicts": [
+        "ironman"
+      ],
       "code": "801C9148 FFFF",
-      "note": "NG+ QoL mod: unlocks all armor slots for build testing and replays."
+      "note": "Inventory flags and story unlocks are unverified.",
+      "status": "unverified"
     }
-  }
+  },
+  "track": "3900651978f15555ac44fecfd42e5d315dee207e18fc635ae814d22da1a7cda1",
+  "backends": [
+    "mednafen",
+    "beetle"
+  ]
 }

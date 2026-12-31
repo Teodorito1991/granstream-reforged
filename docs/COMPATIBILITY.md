@@ -1,3 +1,5 @@
+**[Current verification report for v0.5.0-rc.1](PHASE2.md)**
+
 > Historical report for the retired DuckStation backend. Its results do not apply to Beetle PSX HW or Mednafen.
 
 # Phase 1 verification · SLUS-00597
