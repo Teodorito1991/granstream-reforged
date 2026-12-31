@@ -45,6 +45,7 @@ third_party/*
 !src/sky.png
 
 mednafen/
+retroarch/
 python/
 dist/
 *.cht

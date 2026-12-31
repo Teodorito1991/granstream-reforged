@@ -100,7 +100,7 @@ class BeetleBackend(unittest.TestCase):
             exe = root / 'ra' / 'retroarch.exe'
             exe.parent.mkdir(parents=True)
             cue.write_text('FILE "game.bin" BINARY\n', encoding='utf-8')
-            bios.write_bytes(b'biosdata')
+            bios.write_bytes(bytes(524288))
             exe.write_bytes(b'ra')
             data = root / 'runtime'
             with patch.object(launch, 'validate'), patch.object(mednafen, 'BIOS', launch.digest(bios)):

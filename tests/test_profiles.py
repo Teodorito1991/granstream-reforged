@@ -188,7 +188,7 @@ class Desktop(unittest.TestCase):
 
     def test_saves(self):
         a=self.a
-        card=cards.Card(m.DATA)
+        card=a.active_card()
         card.prepare()
         card.path.write_bytes(fixture())
         a.manage('backup')

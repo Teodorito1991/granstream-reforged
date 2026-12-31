@@ -50,15 +50,15 @@ DEFAULT = dict(
     mouse=True, states=False, auto=True,
     med_preset='Original', med_shader='none', med_scale=3, med_scanlines=0,
     med_stretch='aspect', med_videoip=0,
-    beetle_preset='Enhanced', beetle_driver='vulkan', beetle_scale='4x',
-    beetle_filter='bilinear', beetle_dither='internal resolution',
-    beetle_msaa='2x', beetle_pgxp='memory only', beetle_pgxp_tex=True,
-    beetle_pgxp_vertex=False, beetle_wide=False, beetle_aspect='4:3',
-    beetle_cpu='100%(native)', beetle_depth='32bpp', beetle_ssaa=False,
-    beetle_gte_oc=True, beetle_cd_precache=True, beetle_shader='none',
+    beetle_preset='Remastered', beetle_driver='vulkan', beetle_scale='8x',
+    beetle_filter='JINC2', beetle_dither='disabled',
+    beetle_msaa='4x', beetle_pgxp='memory + CPU', beetle_pgxp_tex=True,
+    beetle_pgxp_vertex=True, beetle_wide=True, beetle_aspect='16:9',
+    beetle_cpu='120%', beetle_depth='32bpp', beetle_ssaa=True,
+    beetle_gte_oc=True, beetle_cd_precache=True, beetle_shader='reforged-cinematic',
     beetle_replace_tex=False, beetle_dump_tex=False, beetle_tex_quality=0,
-    beetle_rewind=False, control_scheme='Classic', turbo_attack=False,
-    fast_boot=False, analog_dpad=True,
+    beetle_rewind=True, control_scheme='Classic', turbo_attack=False,
+    fast_boot=True, analog_dpad=True,
     difficulty='Standard', challenges=[], gameplay_mods=[], custom_cheats=[],
     cap_hp=0, cap_def=0, cap_mp=0, guide_done=[],
     backup_limit=15,
@@ -140,12 +140,11 @@ def check(p):
 
 
 def fresh():
-    if mednafen.PROGRAM.is_file():
-        return dict(schema=1, paths=['', '', str(mednafen.PROGRAM)], active='Default',
+    if beetle.PROGRAM.is_file() or not mednafen.PROGRAM.is_file():
+        return dict(schema=1, paths=['', '', str(beetle.PROGRAM)], active='Default',
                     profiles={'Default': copy.deepcopy(DEFAULT)}, recent=[], seconds=0)
-    return dict(schema=1, paths=['', str(launch.APP / 'DuckStation/bios/ps-22a.bin'),
-                                 str(launch.APP / 'Programs/DuckStation' / launch.EXE)],
-                active='Default', profiles={'Default': copy.deepcopy(DEFAULT)}, recent=[], seconds=0)
+    return dict(schema=1, paths=['', '', str(mednafen.PROGRAM)], active='Default',
+                profiles={'Default': copy.deepcopy(DEFAULT)}, recent=[], seconds=0)
 
 
 def load(path=CONFIG):

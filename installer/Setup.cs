@@ -75,7 +75,7 @@ class Setup {
     [STAThread]
     static int Main(string[] args) {
         bool test = Array.IndexOf(args, "--test") >= 0;
-        bool withBeetle = Array.IndexOf(args, "--with-beetle") >= 0;
+        bool withBeetle = Array.IndexOf(args, "--no-beetle") < 0;
         string parent = test ? Environment.CurrentDirectory : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs");
         string target = Path.Combine(parent, "GranstreamReforged");
         string shortcut = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), Product + ".lnk");
@@ -84,18 +84,8 @@ class Setup {
             if (Directory.Exists(target)) throw new Exception("Installation folder already exists. Your files were preserved. See the upgrade guide.\n" + target);
             if (!test && File.Exists(shortcut)) throw new Exception("A Start menu shortcut with this name already exists.");
             if (!test && MessageBox.Show(
-                "Install Reforged v" + Version + " here?\n" + target + "\n\nDownloads private copies of Python, Pillow and Mednafen (GPL). Supply your own US game disc and SCPH-5501 BIOS.",
+                "Install Reforged v" + Version + " here?\n" + target + "\n\nDownloads private open-source copies of Python, Pillow, RetroArch + Beetle PSX HW (HD 3D + 16:9 + Shaders) and Mednafen. Zero DuckStation. Supply your own US game disc and US BIOS.",
                 Product, MessageBoxButtons.OKCancel) != DialogResult.OK) return 0;
-
-            if (!test && !withBeetle) {
-                var hdChoice = MessageBox.Show(
-                    "Also install the optional open-source HD backend (RetroArch + Beetle PSX HW core) for 2x-8x 3D upscaling, PGXP, MSAA and full GameShark support?",
-                    Product + " · Optional HD Backend",
-                    MessageBoxButtons.YesNo,
-                    MessageBoxIcon.Question
-                );
-                withBeetle = hdChoice == DialogResult.Yes;
-            }
 
             Directory.CreateDirectory(parent);
             temp = Path.Combine(parent, "Reforged-" + Guid.NewGuid().ToString("N"));

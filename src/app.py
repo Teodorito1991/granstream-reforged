@@ -945,18 +945,12 @@ class App(tk.Tk):
 
         def backend(kind):
             if kind == 'mednafen':
-                self.paths[1].set('')
                 self.paths[2].set(str(mednafen.PROGRAM))
-            elif kind == 'beetle':
-                self.paths[1].set('')
-                self.paths[2].set(str(beetle.PROGRAM))
             else:
-                self.paths[1].set(str(launch.APP / 'DuckStation/bios/ps-22a.bin'))
-                self.paths[2].set(str(launch.APP / 'Programs/DuckStation' / launch.EXE))
+                self.paths[2].set(str(beetle.PROGRAM))
 
-        self.actions(('Mednafen (Authentic)', lambda: backend('mednafen')),
-                     ('Beetle PSX HW (Open-Source HD)', lambda: backend('beetle')),
-                     ('DuckStation (Legacy)', lambda: backend('duckstation')))
+        self.actions(('Beetle PSX HW (Open-Source HD · Recommended)', lambda: backend('beetle')),
+                     ('Mednafen (Authentic 4:3 Retro)', lambda: backend('mednafen')))
         self.paths = []
         for title, path, pattern in zip(['USA disc sheet', 'PlayStation BIOS', 'Emulator executable'],
                                         self.db['paths'], ['*.cue', '*.bin', '*.exe']):

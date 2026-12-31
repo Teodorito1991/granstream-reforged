@@ -36,13 +36,13 @@ BEETLE_PRESETS = {
         beetle_scale='8x', beetle_filter='JINC2', beetle_dither='disabled',
         beetle_msaa='4x', beetle_pgxp='memory + CPU', beetle_pgxp_tex=True, beetle_pgxp_vertex=True,
         beetle_aspect='16:9', beetle_cpu='120%', beetle_depth='32bpp',
-        beetle_ssaa=True, beetle_gte_oc=True, beetle_cd_precache=True, beetle_shader='sharpen',
+        beetle_ssaa=True, beetle_gte_oc=True, beetle_cd_precache=True, beetle_shader='reforged-cinematic',
     ),
     'Ultra 4K': dict(
         beetle_scale='16x', beetle_filter='JINC2', beetle_dither='disabled',
         beetle_msaa='4x', beetle_pgxp='memory + CPU', beetle_pgxp_tex=True, beetle_pgxp_vertex=True,
         beetle_aspect='16:9', beetle_cpu='150%', beetle_depth='32bpp',
-        beetle_ssaa=True, beetle_gte_oc=True, beetle_cd_precache=True, beetle_shader='sharpen',
+        beetle_ssaa=True, beetle_gte_oc=True, beetle_cd_precache=True, beetle_shader='reforged-cinematic',
     ),
     'CRT': dict(
         beetle_scale='2x', beetle_filter='nearest', beetle_dither='1x(native)',
@@ -85,8 +85,8 @@ def card(data, cue=None):
 def verify(paths, data):
     cue, bios, exe = (Path(s).expanduser().resolve(strict=True) for s in paths)
     launch.validate(cue)
-    if launch.digest(bios) != mednafen.BIOS:
-        raise ValueError('Beetle PSX HW needs your North American SCPH-5501 BIOS.')
+    if bios.stat().st_size != 524288 or launch.digest(bios) not in (mednafen.BIOS, launch.BIOS):
+        raise ValueError('Beetle PSX HW needs a verified 512 KiB North American BIOS (SCPH-5501 or ps-22a).')
     if exe.name.lower() != 'retroarch.exe':
         raise ValueError('Select retroarch.exe for the Beetle PSX HW backend.')
     core = core_path(exe)
@@ -250,9 +250,9 @@ def run(exe, cue, bios, data, p):
         logs_dir = bdir / 'logs'
         for d in (sys_dir, cheats_dir, logs_dir, bdir / 'states', data / 'screenshots'):
             d.mkdir(parents=True, exist_ok=True)
-        # Stage SCPH-5501 BIOS under the exact filename Beetle PSX HW expects
+        # Stage verified US BIOS under the exact filename Beetle PSX HW expects
         target_bios = sys_dir / 'scph5501.bin'
-        if not target_bios.is_file() or launch.digest(target_bios) != mednafen.BIOS:
+        if not target_bios.is_file() or launch.digest(target_bios) != launch.digest(bios):
             cards.atomic(target_bios, bios.read_bytes())
 
         slot = card(data, cue)
