@@ -63,12 +63,35 @@ Omit --battle for a menu sample. Use --aspect 16:9 or --aspect 21:9 for an alter
 
 ## HD Eon
 
-This local experiment uses a modified Beetle PSX HW build based on b4ec581. It changes Eon's head in exploration. Battle uses a different model. The replacement can revert to the original when the camera fit fails. The custom core runs the interpreter and requires Vulkan. Long sessions, other hardware and battle replacements are unverified.
+This local experiment uses a modified Beetle PSX HW build based on b4ec581. It changes Eon's head in exploration, and in battle with the newer core described under [Battle support](#battle-support). The replacement can revert to the original when the camera fit fails. The custom core runs the interpreter and requires Vulkan. Long sessions and other hardware are unverified.
 
 If you already have the December 31 prototype, copy its `mednafen_psx_hw_libretro.dll` and `model/eon_head.bin` side by side into `local/eon/` under the launcher. Keep the standard RetroArch installation intact. Both files must match the SHA-256 values in `src/beetle.py` before the launcher stages either one. No prototype scripts run. The installer and repository omit both files and all test states and captures.
 
-Use **Play** with Beetle and the Faithful preset. With the verified pack, HD Eon defaults on for new and existing profiles. It uses the regular card. Savestates, logs and core settings are separate under `local/SLUS-00597/beetle-hd/`. Press **B** to compare in the field. The HD renderer uses native CPU timing with supersampling off. Original graphics, OpenGL, texture dumping and texture replacement select the standard core. Mednafen stays independent. Incomplete or unrecognized packs stop HD launch. Disable **Graphics → Advanced HD → HD Eon** to resume stock Play.
+Use **Play** with Beetle and the Faithful preset. With the verified pack, HD Eon defaults on for new and existing profiles. It uses the regular card. Savestates, logs and core settings are separate under `local/SLUS-00597/beetle-hd/`. Press **B** to compare. The HD renderer uses native CPU timing with supersampling off. Original graphics, OpenGL, texture dumping and texture replacement select the standard core. Mednafen stays independent. Incomplete or unrecognized packs stop HD launch. Disable **Graphics → Advanced HD → HD Eon** to resume stock Play.
 
 The integrated Play path loaded a private field state and logged 79 replacement frames in an 80-frame run. The public source patch applied to a clean upstream checkout and compiled all 130 translation units with MSVC.
 
 Three paired runs using private states compared the same custom core with replacement disabled and enabled. At 960 × 720, the changed regions measured 55 × 78, 45 × 63 and 124 × 154 pixels. The enabled runs reported 7, 7 and 28 frames with replacement respectively. The third run also logged one fallback frame. This checks rendering, not sustained speed or controller behavior.
+
+### Battle support
+
+The battle model is separate: 13 parts, with one version for each of eight armours. In all eight the head is part 1, built from the same 89 polygons or an 83-polygon subset, in nearly the same position as the exploration head. The renderer recognizes those polygons by fingerprint, including the ten textured ones, and draws the unchanged local model with a small offset. None of the other 182 model parts checked shares a fingerprint. The source holds hashes only, no game geometry.
+
+The original head stays when the fit exceeds two pixels, when the game draws it see-through, or when the model file is damaged. Loading a state or resetting discards earlier matrices, so one original frame can follow.
+
+Results on one PC (RTX 5080), using private states from the game's own demo:
+
+| Check | Result |
+|---|---|
+| Exploration into battle, 1,500 frames | Battle: 1,164 frames replaced, none original. Exploration: 83 replaced, 1 original after the state load |
+| Toggling with B in battle | Switched each time |
+| 10 state reloads in battle | One original frame after each |
+| Picture comparison, 8 battle and 6 exploration frames | Changes only around the head |
+| Speed in battle, uncapped | About 4.2 to 5.2 ms a frame |
+| Normal Play with a temporary home and pack copy | 149 of 149 battle frames replaced |
+
+The grey edge beside the jaw and neck came from the model's darker skin shading. The renderer now blends skin behind the face towards the original head's colour. The model file is unchanged.
+
+Only one armour and one enemy were seen live. The other armours match by data. No sampled battle frame had an object pass in front of the head. Magic that tints or fades Eon, bosses, story battles, long play and controllers are untested.
+
+To use it, replace `local/eon/mednafen_psx_hw_libretro.dll` with a build from [renderer](../renderer/README.md). Keep `eon_head.bin`. The launcher still accepts the first core.

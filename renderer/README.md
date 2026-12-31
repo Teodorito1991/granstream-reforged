@@ -1,4 +1,4 @@
-# Field model renderer
+# Head model renderer
 
 The patch contains renderer code only. No replacement model, game executable, RAM image or save state is included.
 
@@ -12,6 +12,6 @@ python build.py
 Get-FileHash mednafen_psx_hw_libretro.dll
 ```
 
-The helper builds the interpreter with Vulkan. Keep this DLL separate from stock cores. A rebuild may have a different hash due to the linker timestamp and toolchain. Developers testing a reviewed local build can pin its SHA-256 in their own checkout under EON_PACK in src/beetle.py. Keep the model check intact. See [runtime setup](../docs/PHASE2.md#hd-eon).
+The helper builds the interpreter with Vulkan. Keep this DLL separate from stock cores. Builds are repeatable: two folders on one PC gave SHA-256 `9e0700d712885f3a28971ac8e7b3860de67ff8bd0b1f3fc51d66d28fa873032d`, which the launcher accepts. Another compiler version may give a different hash. Developers testing a reviewed local build can pin its SHA-256 in their own checkout under EON_PACK in src/beetle.py. Keep the model check intact. See [runtime setup](../docs/PHASE2.md#hd-eon).
 
-The renderer uses model signatures and recent projection matrices to locate a matching draw pass. When the fit exceeds two pixels it retains the original geometry. The custom code is GPL v2 or later, with the combined Beetle core under GPL v2. See COPYING and the upstream file headers.
+The renderer uses model signatures and recent projection matrices to locate a matching draw pass. It covers exploration and battle. When the fit exceeds two pixels, or the head is drawn see-through, it retains the original geometry. `tests/test_renderer.py` compiles the renderer from this patch and checks it with made-up shapes. The custom code is GPL v2 or later, with the combined Beetle core under GPL v2. See COPYING and the upstream file headers.

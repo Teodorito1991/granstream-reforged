@@ -1,3 +1,10 @@
+# Unreleased
+
+- HD Eon now covers battles with an updated local core and the same model file. The first core still works for exploration.
+- Removed the grey edge beside the HD head's jaw and neck.
+- The original head stays when the game draws it see-through. Loading a state or resetting clears old matrices and draw tags.
+- Renderer builds are repeatable. Added renderer tests that use no game data.
+
 # v0.5.0 · Phase 2
 
 - Integrated HD Eon into normal Play for compatible private installations. Added a profile switch, separate core state directories and the renderer source patch.

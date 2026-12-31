@@ -10,7 +10,7 @@ Reforged runs your USA PlayStation disc with Beetle PSX HW or Mednafen. Try a fi
 
 ## HD Eon
 
-Normal Play uses the verified local HD pack automatically with Vulkan and the Faithful preset. Press **B** in the field to compare heads. Battle uses the original model. Without the pack the launcher uses stock Beetle. The [renderer source](https://github.com/Teodorito1991/granstream-reforged/tree/v0.5.0/renderer) is public. The game-derived model and private core binary are excluded from downloads. See [setup and test results](docs/PHASE2.md#hd-eon).
+Normal Play uses the verified local HD pack automatically with Vulkan and the Faithful preset. Press **B** to compare heads. The battle-capable core also replaces the head in fights. The first core covers exploration only. Without the pack the launcher uses stock Beetle. The [renderer source](https://github.com/Teodorito1991/granstream-reforged/tree/v0.5.0/renderer) is public. The game-derived model and private core binary are excluded from downloads. See [setup and test results](docs/PHASE2.md#hd-eon).
 
 ## Start playing
 

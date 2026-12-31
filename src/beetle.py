@@ -346,21 +346,28 @@ def arguments(exe, cue, cfg_path, p, shader_file=None, log_file=None, *, core=No
     return args
 
 
+# Reviewed local builds. The first core also replaces the head in battle, the second only in exploration.
 EON_PACK = {
-    CORE_NAME: '56718b381d952ddc86d0e24cc7dd0f293ee074922fbde0a6c8fa3e611faafd73',
-    'eon_head.bin': 'd058dcf02f919b7db9bb4af0bd9e997dfe2a2b154ec7677b9291435de9437e87',
+    CORE_NAME: ('9e0700d712885f3a28971ac8e7b3860de67ff8bd0b1f3fc51d66d28fa873032d',
+                '56718b381d952ddc86d0e24cc7dd0f293ee074922fbde0a6c8fa3e611faafd73'),
+    'eon_head.bin': ('d058dcf02f919b7db9bb4af0bd9e997dfe2a2b154ec7677b9291435de9437e87',),
 }
+
+
+def eon_battle(folder):
+    path = folder / CORE_NAME
+    return path.is_file() and launch.digest(path) == EON_PACK[CORE_NAME][0]
 
 
 def stage_eon(folder, bdir):
     # Validate both inputs before writing either. Never execute scripts from the pack.
     verified = {}
-    for name, digest in EON_PACK.items():
+    for name, digests in EON_PACK.items():
         path = folder / name
         if not path.is_file() or path.stat().st_size > 64 * 1024 * 1024:
             raise ValueError(f'Missing or invalid HD Eon file: {name}')
         raw = path.read_bytes()
-        if hashlib.sha256(raw).hexdigest() != digest:
+        if hashlib.sha256(raw).hexdigest() not in digests:
             raise ValueError(f'Unrecognized HD Eon file: {name}')
         verified[name] = raw
     core = bdir / 'cores' / CORE_NAME

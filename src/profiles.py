@@ -211,7 +211,8 @@ def resolve(p, backend):
             notes.append('HD Eon paused while using texture tools.')
         else:
             out.update(beetle_ssaa=False, beetle_cpu='100%(native)', beetle_gte_oc=False)
-            notes.append('HD Eon active in exploration. B switches heads. Native clock, SSAA off.')
+            where = 'exploration and battle' if beetle.eon_battle(HOME / 'eon') else 'exploration'
+            notes.append(f'HD Eon active in {where}. B switches heads. Native clock, SSAA off.')
     else:
         out['hd_eon'] = False
     if out['focus_speed'] < 100:

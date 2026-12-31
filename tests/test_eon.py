@@ -26,7 +26,7 @@ class IntegratedHD(unittest.TestCase):
         for name in beetle.EON_PACK:
             raw = name.encode()
             (self.pack / name).write_bytes(raw)
-            hashes[name] = hashlib.sha256(raw).hexdigest()
+            hashes[name] = (hashlib.sha256(raw).hexdigest(), hashlib.sha256(b'older ' + raw).hexdigest())
         self.source = beetle.card(self.data, cue).path
         cards.atomic(self.source, fixture('Original'))
         self.profile = m.fresh()['profiles']['Default']
@@ -57,6 +57,16 @@ class IntegratedHD(unittest.TestCase):
             self.assertFalse(m.resolve(dict(self.profile, **changes), 'beetle')[0]['hd_eon'])
         self.pack.rename(self.pack.with_name('absent'))
         self.assertFalse(m.resolve(self.profile, 'beetle')[0]['hd_eon'])
+
+    def test_accepted_cores(self):
+        core = self.pack / beetle.CORE_NAME
+        self.assertIn('exploration and battle', ' '.join(m.resolve(self.profile, 'beetle')[1]))
+        core.write_bytes(b'older ' + beetle.CORE_NAME.encode())
+        notes = ' '.join(m.resolve(self.profile, 'beetle')[1])
+        self.assertIn('active in exploration.', notes)
+        with patch.object(beetle.subprocess, 'call', return_value=0) as call:
+            m.run(self.paths, self.profile)
+        self.assertEqual(call.call_args.args[0][2].read_bytes(), core.read_bytes())
 
     def test_invalid_inputs(self):
         with patch.object(beetle.subprocess, 'call') as call:
