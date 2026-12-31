@@ -42,17 +42,21 @@ class Setup {
         }
     }
 
-    static string Crc32(string path) {
+    static string Crc32(Stream stream) {
         uint crc = 0xFFFFFFFF;
-        foreach (byte b in File.ReadAllBytes(path)) {
-            crc ^= b;
-            for (int bit = 0; bit < 8; bit++) crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xEDB88320 : crc >> 1;
+        byte[] buf = new byte[65536];
+        int read;
+        while ((read = stream.Read(buf, 0, buf.Length)) > 0) {
+            for (int i = 0; i < read; i++) {
+                crc ^= buf[i];
+                for (int bit = 0; bit < 8; bit++) crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xEDB88320 : crc >> 1;
+            }
         }
         return (~crc).ToString("x8");
     }
 
     // Libretro publishes cores as rolling nightlies, so no SHA-256 can be pinned. The CRC-32 in the
-    // buildbot index catches damaged downloads. Trust in the publisher rests on HTTPS alone.
+    // buildbot index is for the uncompressed DLL inside the zip and catches damaged downloads.
     static string FetchCore() {
         const string name = "mednafen_psx_hw_libretro.dll.zip";
         string folder = buildbot + "/nightly/windows/x86_64/latest/";
@@ -63,7 +67,13 @@ class Setup {
                 string[] parts = line.Split(' ');
                 if (parts.Length == 3 && parts[2] == name) listed = parts[1].ToLowerInvariant();
             }
-            if (listed == Crc32(zip)) {
+            string actual = null;
+            using (var archive = ZipFile.OpenRead(zip)) {
+                var entry = archive.GetEntry("mednafen_psx_hw_libretro.dll");
+                if (entry != null)
+                    using (var s = entry.Open()) actual = Crc32(s);
+            }
+            if (listed != null && listed == actual) {
                 Console.WriteLine("Beetle PSX HW core SHA-256: " + Hash(zip));
                 return zip;
             }
