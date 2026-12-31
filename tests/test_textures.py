@@ -57,6 +57,27 @@ class TextureUpscaler(unittest.TestCase):
             with self.assertRaises(ValueError):
                 m.check(dict(p, beetle_tex_quality=invalid))
 
+    def test_esrgan_fallback_and_blend(self):
+        from unittest.mock import patch
+        img = Image.new('RGBA', (16, 16), (120, 80, 200, 255))
+        # Missing binary falls back gracefully to Pillow HD
+        out = tex.upgrade_image_ai(img, 80, Path('nonexistent_esrgan.exe'))
+        self.assertEqual(out.size, (64, 64))
+        # Mocked Real-ESRGAN binary writes 4x output and blends cleanly
+        with tempfile.TemporaryDirectory() as d:
+            fake_exe = Path(d) / 'realesrgan-ncnn-vulkan.exe'
+            fake_exe.write_bytes(b'exe')
+            def fake_run(cmd, **kw):
+                out_path = Path(cmd[cmd.index('-o') + 1])
+                Image.new('RGBA', (64, 64), (255, 255, 255, 255)).save(out_path, format='PNG')
+                class R:
+                    returncode = 0
+                return R()
+            with patch.object(tex.subprocess, 'run', side_effect=fake_run) as run_mock:
+                res = tex.upgrade_image_ai(img, 50, fake_exe)
+                run_mock.assert_called_once()
+                self.assertEqual(res.size, (32, 32))
+
 
 if __name__ == '__main__':
     unittest.main()

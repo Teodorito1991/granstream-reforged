@@ -1,8 +1,64 @@
-"""Local PS1 HD texture upscaler with 0-100% Old-to-HD blend slider (no copyrighted assets shipped)."""
+"""Local PS1 HD texture upscaler with 0-100% Old-to-HD blend slider (Pillow + optional Real-ESRGAN AI)."""
 from pathlib import Path
+import shutil
+import subprocess
+import tempfile
 from PIL import Image, ImageEnhance, ImageFilter
+import launch
 
 SUPPORTED_EXTS = {'.png', '.bmp', '.tga'}
+DEFAULT_ESRGAN = launch.ROOT / 'tools' / 'realesrgan' / 'realesrgan-ncnn-vulkan.exe'
+
+
+def find_esrgan(custom=None):
+    """Locate an optional local realesrgan-ncnn-vulkan.exe binary."""
+    candidates = []
+    if custom:
+        candidates.append(Path(custom))
+    candidates.append(DEFAULT_ESRGAN)
+    on_path = shutil.which('realesrgan-ncnn-vulkan')
+    if on_path:
+        candidates.append(Path(on_path))
+    for path in candidates:
+        if path.is_file():
+            return path.resolve()
+    return None
+
+
+def upgrade_image_ai(img, quality, esrgan_exe, model='realesrgan-x4plus-anime'):
+    """Upscale a texture via Real-ESRGAN (4x neural AI) and blend with original PS1 pixels by quality (0-100)."""
+    q = max(0, min(100, int(quality)))
+    rgba = img.convert('RGBA')
+    if q == 0:
+        return rgba
+    exe = find_esrgan(esrgan_exe)
+    if not exe:
+        return upgrade_image(rgba, q)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_dir = Path(tmp)
+        src_png = tmp_dir / 'in.png'
+        out_png = tmp_dir / 'out.png'
+        rgba.save(src_png, format='PNG')
+        cmd = [str(exe), '-i', str(src_png), '-o', str(out_png), '-n', model, '-s', '4', '-f', 'png']
+        res = subprocess.run(cmd, cwd=exe.parent, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
+        if res.returncode != 0 or not out_png.is_file():
+            return upgrade_image(rgba, q)
+        with Image.open(out_png) as ai_raw:
+            ai_rgba = ai_raw.convert('RGBA')
+    # Resize to target scale (2x for q<=50, 4x for q>50) and blend with nearest-neighbor original
+    scale = scale_for_quality(q)
+    target = (rgba.size[0] * scale, rgba.size[1] * scale)
+    if ai_rgba.size != target:
+        ai_rgba = ai_rgba.resize(target, Image.Resampling.LANCZOS)
+    nearest = rgba.resize(target, Image.Resampling.NEAREST)
+    t = q / 100.0
+    r1, g1, b1, a1 = nearest.split()
+    r2, g2, b2, a2 = ai_rgba.split()
+    rgb = Image.blend(Image.merge('RGB', (r1, g1, b1)), Image.merge('RGB', (r2, g2, b2)), t)
+    alpha = a1 if q <= 35 else Image.blend(a1, a2, min(1.0, (q - 35) / 65.0))
+    rr, gg, bb = rgb.split()
+    return Image.merge('RGBA', (rr, gg, bb, alpha))
 
 
 def dump_dir(cue):
@@ -91,7 +147,7 @@ def upgrade_image(img, quality):
     return Image.merge('RGBA', (r2, g2, b2, out_a))
 
 
-def build_pack(src_dir, dst_dir, quality, progress=None):
+def build_pack(src_dir, dst_dir, quality, progress=None, use_ai=False, esrgan_exe=None):
     """Batch-upgrade all dumped textures from src_dir into dst_dir at the chosen quality (0-100)."""
     src_dir = Path(src_dir)
     dst_dir = Path(dst_dir)
@@ -101,6 +157,7 @@ def build_pack(src_dir, dst_dir, quality, progress=None):
             f'No dumped textures found in {src_dir}. Play once with "Dump Textures" enabled in Beetle PSX HW first.'
         )
     dst_dir.mkdir(parents=True, exist_ok=True)
+    ai_bin = find_esrgan(esrgan_exe) if use_ai else None
     processed = 0
     total = len(files)
     for idx, src in enumerate(files, 1):
@@ -108,7 +165,7 @@ def build_pack(src_dir, dst_dir, quality, progress=None):
         out_path = (dst_dir / rel).with_suffix('.png')
         out_path.parent.mkdir(parents=True, exist_ok=True)
         with Image.open(src) as im:
-            upgraded = upgrade_image(im, quality)
+            upgraded = upgrade_image_ai(im, quality, ai_bin) if ai_bin else upgrade_image(im, quality)
             upgraded.save(out_path, format='PNG', optimize=True)
         processed += 1
         if progress:

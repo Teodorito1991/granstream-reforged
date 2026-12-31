@@ -522,6 +522,15 @@ class App(tk.Tk):
                 fg=INK if self.profile['beetle_dump_tex'] else WHITE,
             )
 
+        ai_exe = tex.find_esrgan()
+        use_ai = tk.BooleanVar(value=bool(ai_exe))
+        ai_lbl = (
+            'Engine: Real-ESRGAN AI 4× detected (tools/realesrgan/)'
+            if ai_exe else
+            'Engine: Built-in Pillow HD (drop realesrgan-ncnn-vulkan.exe in tools/realesrgan/ for AI 4×)'
+        )
+        label(frame, ai_lbl, 11, GOLD if ai_exe else MUTED).pack(anchor='w', pady=(0, 4))
+
         def apply_slider():
             q = q_var.get()
             p = deepcopy(self.profile)
@@ -535,11 +544,12 @@ class App(tk.Tk):
                 self.apply(p)
                 status_lbl.configure(text=f'Saved quality {q}%. Play once with Dump Textures ON, then click Build & Apply.')
                 return
-            status_lbl.configure(text=f'Upgrading {len(tex.list_textures(src_dir))} textures at {q}%…')
+            engine_name = 'Real-ESRGAN AI' if (use_ai.get() and ai_exe) else 'Pillow HD'
+            status_lbl.configure(text=f'Upgrading {len(tex.list_textures(src_dir))} textures at {q}% ({engine_name})…')
             win.update()
-            count_done = tex.build_pack(src_dir, dst_dir, q)
+            count_done = tex.build_pack(src_dir, dst_dir, q, use_ai=use_ai.get(), esrgan_exe=ai_exe)
             self.apply(p)
-            status_lbl.configure(text=f'Upgraded {count_done} texture(s) at {q}% and enabled HD Replacement!')
+            status_lbl.configure(text=f'Upgraded {count_done} texture(s) at {q}% ({engine_name}) and enabled HD Replacement!')
 
         def open_dir(path):
             path.mkdir(parents=True, exist_ok=True)

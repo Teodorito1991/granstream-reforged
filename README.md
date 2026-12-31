@@ -21,10 +21,10 @@ No game, firmware, game artwork, patch payloads or save files are provided. This
 |---|---|---|---|
 | License / Stack | GPL v2, automatic install | GPL v2/v3 via RetroArch + `mednafen_psx_hw_libretro.dll` | External legacy build |
 | BIOS | SCPH-5501 US | SCPH-5501 US | ps-22a US |
-| Display | Native PS1 + OpenGL shaders (`goat` CRT, `sabr`, `autoipsharper`, scanlines) | Vulkan/OpenGL `1×`–`8×` HD 3D, PGXP, MSAA, `JINC2`/`SABR`/`xBR`, 16:9, CPU overclock | Original, Enhanced, Remastered, Custom |
-| Controls | In-app keybind editor + `Alt + Shift + 1` gamepad | Auto-configured gamepad + Left analog → D-pad | DualSense via SDL + keyboard |
-| Difficulty & Cheats | Presets, Challenges + `30`/`80` GameShark (`psx.cht`) | Presets, Challenges + full GameShark (`.cht`) | Presets & Challenges |
-| Progress | Per-slot card manager & backup rotation | Per-slot card manager & backup rotation | Card, Data Load & conditional resume |
+| Display | Native PS1 + OpenGL shaders (`goat` CRT, `sabr`, `autoipsharper`, scanlines) | Vulkan/OpenGL `1×`–`16×` Ultra 4K, `32bpp`, SSAA, PGXP, MSAA, `16:9`/`21:9`, built-in `reforged-cinematic` Slang shader, **HD Texture Studio** (0–100% Old↔HD slider + optional Real-ESRGAN AI) | Original, Enhanced, Remastered, Custom |
+| Controls & QoL | In-app keybind editor + Classic/Modern Action presets | Classic/Modern Action presets, Analog → D-pad, Live Rewind (`R`), Turbo (`T`), CD Precache, GTE/CPU Overclock | DualSense via SDL + keyboard |
+| Difficulty & Cheats | Presets, Challenges, Stat Caps + `30`/`80` GameShark (`psx.cht`) | Presets, Challenges, Stat Caps + full GameShark (`.cht`) | Presets & Challenges |
+| Progress | Per-slot card manager, backup rotation & Companion Guide | Per-slot card manager, backup rotation & Companion Guide | Card, Data Load & conditional resume |
 
 Use **Diagnostics → Change paths** to switch. **Each backend has its own memory card.** Use **Saves → Manage slots…** to copy individual saves between cards, or export/import a full `.mcd`. Keep backups until you have verified your progress.
 
