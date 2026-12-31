@@ -1,8 +1,8 @@
 # The Granstream Saga · Reforged
 
-A Windows x64 launcher for the original USA PlayStation disc. Reforged manages setup, input, display settings, memory-card backups, screenshots and session time. **DuckStation is optional**. The default installation uses Mednafen.
+A Windows x64 launcher for the original USA PlayStation disc. Reforged manages setup, open-source HD graphics (**Mednafen** + optional **Beetle PSX HW**), difficulty & QoL modifiers, HD Texture Studio, per-slot memory cards, backups, screenshots, and session time. **DuckStation is not required.**
 
-**[Download the Windows installer · v0.2.0](https://github.com/Teodorito1991/granstream-reforged/releases/download/v0.2.0/Reforged-Setup-0.2.0.exe)** · [Release notes and checksum](https://github.com/Teodorito1991/granstream-reforged/releases/tag/v0.2.0) · [Installation guide](https://github.com/Teodorito1991/granstream-reforged/blob/main/docs/INSTALL.md)
+**[Download the Windows installer · v0.3.0](https://github.com/Teodorito1991/granstream-reforged/releases/download/v0.3.0/Reforged-Setup-0.3.0.exe)** · [Release notes and checksum](https://github.com/Teodorito1991/granstream-reforged/releases/tag/v0.3.0) · [Installation guide](https://github.com/Teodorito1991/granstream-reforged/blob/main/docs/INSTALL.md)
 
 ![Launcher with original sky illustration, shown in v0.1](docs/launcher.jpg)
 
