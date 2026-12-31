@@ -1,0 +1,27 @@
+# Installation and recovery
+
+## Fresh installation
+
+Use the [Windows installer](https://github.com/Teodorito1991/granstream-reforged/releases/latest). GitHub’s source archives are for development. The EXE is unsigned. Compare the output of `Get-FileHash .\Reforged-Setup-0.2.0.exe -Algorithm SHA256` with SHA256SUMS.txt before running it. Stop if they differ.
+
+Use a 64-bit Windows 10 or 11 installation with .NET Framework 4.8, Windows tar.exe, an OpenGL-capable driver and internet access to GitHub, files.pythonhosted.org and mednafen.github.io. Allow about 500 MB of free space. Setup installs under **%LOCALAPPDATA%\Programs\GranstreamReforged** and creates **Granstream Reforged** in Start. No global PATH edit or administrator install is required. Launch Reforged.cmd from the folder if shortcut creation fails.
+
+Setup checks each dependency digest before unpacking it. On a network or checksum error, check connectivity and the current release page. Do not bypass the checks. Failed installs can leave a staging folder named Reforged- followed by a random identifier under Programs. Inspect it before cleanup.
+
+## Files and troubleshooting
+
+- The USA disc must match the [track digest and layout](ENVIRONMENT.md). Select the CUE, not the BIN. A different region, multiple tracks or a renamed track missing from the sheet will fail.
+- Mednafen requires the [North American BIOS](https://mednafen.github.io/documentation/psx.html) with SHA-256 `11052b6499e466bbf0a709b1f9cb6834a9418e66680387912451e971cf8a1fef`. Do not rename a different BIOS to match.
+- No controller response? Focus the game. Try Enter, arrows and K. For Mednafen, press Alt + Shift + 1 and follow the prompts. Remaps live in mednafen/mednafen.cfg. For DuckStation see [its guide](DUCKSTATION.md).
+- No save? Check the active backend. A blank card has no usable save. Mednafen uses local/SLUS-00597/medcards/Reforged.0.mcr. DuckStation uses local/SLUS-00597/memcards. Backups accumulate in local/SLUS-00597/backups. Save states are not interchangeable. Use raw card export and import for migration.
+- Wrong image or crash? Restore defaults, use a window, and inspect Diagnostics. Mednafen logs are in mednafen and DuckStation logs in local/SLUS-00597. Redact paths and device details before reporting issues.
+
+## Upgrade or uninstall
+
+The installer refuses to overwrite an existing folder or shortcut. Close both programs. Export each card and portable profile to a separate safe location. Archive the entire old installation including local and mednafen. Rename the old folder and remove its Start menu shortcut before installing a new copy. Import settings and saves into the matching backend. Confirm Data Load before discarding the archive.
+
+For removal, back up your data, close the application, then remove the installation folder and its Start menu shortcut. There is no system service or automatic updater.
+
+## Verification scope
+
+The test-mode installer downloaded and verified all three dependencies, unpacked them and tested Tk and Pillow. The isolated installed runtime opened the setup page and initialized real US disc emulation, OpenGL and audio on Windows. The direct Mednafen test reached the opening sequence. A separate configuration test verified the private base path and recognition of 14 keyboard bindings. The 22 automated tests include mock backend calls and UI layouts. Test mode skips the Start shortcut and automatic launch. Full Mednafen gameplay, controller remapping, card transfer in game, long sessions and a clean second PC still need validation. DuckStation early gameplay coverage is recorded separately.
