@@ -278,6 +278,7 @@ def compile_config(data, system_dir, save_dir, core_opts_path, cheats_dir, p, sh
             'input_player1_select = "backspace"',
         ]
     lines = [
+        'audio_driver = "xaudio"',
         f'video_driver = "{driver}"',
         f'video_fullscreen = "{"true" if p.get("fullscreen") else "false"}"',
         f'aspect_ratio_index = "{aspect_idx}"',
@@ -346,9 +347,12 @@ def arguments(exe, cue, cfg_path, p, shader_file=None, log_file=None, *, core=No
     return args
 
 
-# Reviewed local builds. The first core also replaces the head in battle, the second only in exploration.
+# Reviewed local builds, newest first: body in battle, textured body, articulated body, battle head, exploration head only.
 EON_PACK = {
-    CORE_NAME: ('9e0700d712885f3a28971ac8e7b3860de67ff8bd0b1f3fc51d66d28fa873032d',
+    CORE_NAME: ('c58b7c71d5c1bba6cab245ddaba25ee4a66601802a03498355bcc30f9c56df1f',
+                'e313d8f9a6d9841afdeff3ae6dfd202d87b307c0264bbea11ff0b878d73323fd',
+                'ab1c5a2d8de6a61689e29afb8d65b8f72c7dc0bad9acfb6d8ddc11e543e3caad',
+                '9e0700d712885f3a28971ac8e7b3860de67ff8bd0b1f3fc51d66d28fa873032d',
                 '56718b381d952ddc86d0e24cc7dd0f293ee074922fbde0a6c8fa3e611faafd73'),
     'eon_head.bin': ('d058dcf02f919b7db9bb4af0bd9e997dfe2a2b154ec7677b9291435de9437e87',),
 }
@@ -356,10 +360,43 @@ EON_PACK = {
 
 def eon_battle(folder):
     path = folder / CORE_NAME
-    return path.is_file() and launch.digest(path) == EON_PACK[CORE_NAME][0]
+    return path.is_file() and launch.digest(path) in EON_PACK[CORE_NAME][:4]
 
 
-def stage_eon(folder, bdir):
+# The player's own mesh from tools/rig_import.py. It has no fixed hash, and the core checks every field again.
+EON_BODY = 'eon_body.rig'
+
+
+def eon_format(folder):
+    """The newest body format the local core reads: 3 has battles and textures, 2 textures, 1 colours. 0: no body."""
+    core = folder / CORE_NAME
+    digest = launch.digest(core) if core.is_file() else None
+    return dict(zip(EON_PACK[CORE_NAME], (3, 2, 1))).get(digest, 0)
+
+
+def body_format(path):
+    with path.open('rb') as file:
+        return {b'RMR1': 1, b'RMR2': 2, b'RMR3': 3}.get(file.read(4), 0)
+
+
+def eon_body(folder):
+    path = folder / EON_BODY
+    return path.is_file() and eon_format(folder) >= max(1, body_format(path))
+
+
+def stage_body(folder, bdir, enabled=True):
+    target = bdir / 'system' / 'granstream-remaster' / EON_BODY
+    if not enabled or not eon_body(folder):
+        target.unlink(missing_ok=True)
+        return
+    path = folder / EON_BODY
+    raw = path.read_bytes() if path.stat().st_size <= 16 * 1024 * 1024 else b''
+    if raw[:4] not in (b'RMR1', b'RMR2', b'RMR3'):
+        raise ValueError(f'Invalid HD body: {EON_BODY}. Rebuild it or remove it.')
+    cards.atomic(target, raw)
+
+
+def stage_eon(folder, bdir, body=True):
     # Validate both inputs before writing either. Never execute scripts from the pack.
     verified = {}
     for name, digests in EON_PACK.items():
@@ -371,6 +408,7 @@ def stage_eon(folder, bdir):
             raise ValueError(f'Unrecognized HD Eon file: {name}')
         verified[name] = raw
     core = bdir / 'cores' / CORE_NAME
+    stage_body(folder, bdir, body)
     cards.atomic(bdir / 'system' / 'granstream-remaster' / 'eon_head.bin', verified['eon_head.bin'])
     cards.atomic(core, verified[CORE_NAME])
     return core
@@ -379,7 +417,7 @@ def stage_eon(folder, bdir):
 def run(exe, cue, bios, data, p, *, eon_folder=None):
     with launch.locked(data):
         bdir = data / ('beetle-hd' if eon_folder else 'beetle')
-        custom = stage_eon(eon_folder, bdir) if eon_folder else None
+        custom = stage_eon(eon_folder, bdir, p.get('hd_body', True)) if eon_folder else None
         sys_dir = bdir / 'system'
         cheats_dir = bdir / 'no-auto-cheats'
         logs_dir = bdir / 'logs'

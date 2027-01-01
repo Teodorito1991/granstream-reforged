@@ -7,6 +7,8 @@ import subprocess
 import tempfile
 import unittest
 
+from synthetic_rig import fnv, vert_id
+
 ROOT = Path(__file__).resolve().parents[1]
 VCVARS = [p for p in (Path(r'C:\Program Files\Microsoft Visual Studio\2022\Community'),
                       Path(r'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools'))
@@ -20,33 +22,50 @@ STUBS = {
 DRIVER = '''
 #include <stdint.h>
 #include <stdbool.h>
+#include <string.h>
 #include "rhi/rhi_intf.h"
 #include "libretro.h"
 retro_log_printf_t log_cb;
 int32_t GTE_ScreenAspect(void) { return 0; }
 __declspec(dllexport) int drawn;
-__declspec(dllexport) float first_x, first_rgb[3];
+__declspec(dllexport) float first_x, first_rgb[3], all[20000][18];
+__declspec(dllexport) int textured, can_texture = 1;
+__declspec(dllexport) float cloth[20000][24];
+__declspec(dllexport) rhi_model_texture shown;
+/* how near the next polygon's corners are, and the ones drawn */
+__declspec(dllexport) unsigned near_model, near_corners, model_of[20000];
+__declspec(dllexport) float near_now[4], near_of[20000][3];
+void rhi_intf_model_depth(uint32_t model, const float *near_by_corner, unsigned corners)
+{
+   near_model   = model;
+   near_corners = near_by_corner ? corners : 0;
+   memcpy(near_now, near_by_corner ? near_by_corner : near_now, (near_by_corner ? corners : 0) * sizeof(float));
+}
+bool rhi_intf_push_model_triangle(const float *pos, const float *rgb, const uint16_t *uv,
+      const rhi_model_texture *texture, bool mask_test, bool set_mask)
+{
+   int i;
+   if (!can_texture)
+      return false;
+   for (i = 0; i < 24 && textured < 20000; i++)
+      cloth[textured][i] = i < 9 ? pos[i] : i < 18 ? rgb[i - 9] : uv[i - 18];
+   textured++;
+   shown = *texture;
+   return true;
+}
 void rhi_intf_push_triangle%s
 {
-   if (!drawn++) { int i; first_x = p0x; for (i = 0; i < 3; i++) first_rgb[i] = precise_rgb[i]; }
+   int i;
+   const float p[9] = { p0x, p0y, p0w, p1x, p1y, p1w, p2x, p2y, p2w };
+   if (drawn < 20000) { model_of[drawn] = near_corners == 3 ? near_model : 0; memcpy(near_of[drawn], near_now, sizeof(near_of[0])); }
+   for (i = 0; i < 9 && drawn < 20000; i++) { all[drawn][i] = p[i]; all[drawn][9 + i] = precise_rgb[i]; }
+   if (!drawn++) { first_x = p0x; for (i = 0; i < 3; i++) first_rgb[i] = precise_rgb[i]; }
 }
 '''
 FIELD = [(-20, -20, 0), (20, -20, 0), (-20, 20, 0), (20, 20, 0)]
 BATTLE = [(-31, -20, 1), (20, -21, 2), (-20, 23, 3), (22, 20, 4)]
 OFFSET = 5.0
 BASE = 0x1000
-
-
-def fnv(points):
-    value = 2166136261 ^ len(points)
-    for byte in b''.join(struct.pack('<3h', *p) for p in points):
-        value = (value ^ byte) * 16777619 & 0xffffffff
-    return value
-
-
-def vert_id(point):
-    x, y, z = (v & 0xffff for v in point)
-    return ((z << 32 | y << 16 | x | 1 << 63) * 0x9E3779B97F4A7C15 & 2**64 - 1) >> 32
 
 
 def pack(skin=(200, 160, 100), corner=2, polys=1):
@@ -65,7 +84,8 @@ def added(text, name):
 
 
 @unittest.skipUnless(VCVARS, 'Visual Studio 2022 C++ tools are not installed')
-class Renderer(unittest.TestCase):
+class Harness(unittest.TestCase):
+    """The patch's renderer as a library, with a made-up battle head."""
     @classmethod
     def setUpClass(cls):
         temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
@@ -79,6 +99,7 @@ class Renderer(unittest.TestCase):
         signature = (f'({floats}, uint32_t c0, uint32_t c1, uint32_t c2, const float *precise_rgb, '
                      + ', '.join(f'uint16_t t{i}' for i in range(14))
                      + ', uint8_t mode, uint8_t shift, bool dither, int blend, bool test, bool set, bool flat, uint32_t uv)')
+        model = re.search(r'\+(#define RHI_MODEL_LEVELS.*?\} rhi_model_texture;)', text, re.S).group(1).replace('\n+', '\n')
         table = ('static const float battle_offset[3] = { %ff, 0.0f, 0.0f };\n' % OFFSET
                  + 'static const uint32_t battle_polys[] = { %du };\n' % fnv(BATTLE)
                  + 'static const uint32_t battle_verts[] = { %s };\n' % ', '.join(f'{vert_id(p)}u' for p in BATTLE))
@@ -86,7 +107,10 @@ class Renderer(unittest.TestCase):
         exports += [f'{n} DATA' for n in ('rm_on', 'rm_node_tag', 'rm_word_tag', 'rm_fifo')]
         files = dict(STUBS, **{'remaster/remaster.c': source, 'remaster/battle_head.h': table,
                                'remaster/remaster.h': added(text, 'remaster/remaster.h'), 'driver.c': DRIVER % signature,
-                               'rhi/rhi_intf.h': f'#include <stdint.h>\n#include <stdbool.h>\nvoid rhi_intf_push_triangle{signature};\n'})
+                               'rhi/rhi_intf.h': f'#include <stdint.h>\n#include <stdbool.h>\n{model}\n'
+                               'bool rhi_intf_push_model_triangle(const float *, const float *, const uint16_t *, const rhi_model_texture *, bool, bool);\n'
+                               'void rhi_intf_model_depth(uint32_t, const float *, unsigned);\n'
+                               f'void rhi_intf_push_triangle{signature};\n'})
         for name, body in files.items():
             (home / name).parent.mkdir(parents=True, exist_ok=True)
             (home / name).write_text(body, 'utf-8')
@@ -96,6 +120,7 @@ class Renderer(unittest.TestCase):
         if built.returncode:
             raise AssertionError(built.stdout + built.stderr)
         cls.lib = c.CDLL(str(home / 'rm.dll'))
+        cls.lib.rm_draw.restype = c.c_bool
         kernel = c.WinDLL('kernel32')
         kernel.FreeLibrary.argtypes = [c.c_void_p]
         cls.addClassCleanup(lambda: kernel.FreeLibrary(cls.lib._handle))
@@ -103,6 +128,7 @@ class Renderer(unittest.TestCase):
         cls.model.parent.mkdir()
 
     def setUp(self):
+        (self.model.parent / 'eon_body.rig').unlink(missing_ok=True)
         self.load(pack())
 
     def load(self, raw):
@@ -140,9 +166,11 @@ class Renderer(unittest.TestCase):
         tag = c.c_uint16.in_dll(self.lib, 'rm_node_tag').value
         count = c.c_int.in_dll(self.lib, 'drawn')
         count.value = 0
-        self.lib.rm_draw(tag, 0, 0, False, False)
+        self.lib.rm_draw(tag, 0, 0, False, False, False)
         return tag, count.value
 
+
+class Renderer(Harness):
     def test_exploration(self):
         tag, count = self.draw(FIELD, self.project(FIELD))
         self.assertTrue(tag)

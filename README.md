@@ -1,16 +1,20 @@
 # The Granstream Saga · Reforged
 
-**v0.5.1 · Windows x64** · [Phase 2 findings](docs/PHASE2.md) · [Installation](docs/INSTALL.md) · [Changelog](CHANGELOG.md)
+**v0.6.0 · Windows x64** · [Asset lab guide](docs/DEV6.md) · [Phase 2 findings](docs/PHASE2.md) · [Installation](docs/INSTALL.md) · [Changelog](CHANGELOG.md)
 
 Reforged runs your USA PlayStation disc with Beetle PSX HW or Mednafen. Try a fight from an old save without restoring your card, slow down a difficult moment, and return to the original game settings in one click.
 
-[Download the Windows installer](https://github.com/Teodorito1991/granstream-reforged/releases/download/v0.5.1/Reforged-Setup-0.5.1.exe) · [Checksums](https://github.com/Teodorito1991/granstream-reforged/releases/download/v0.5.1/SHA256SUMS.txt) · [Build from source](CONTRIBUTING.md). The installer is unsigned.
+[Download stable v0.6.0](https://github.com/Teodorito1991/granstream-reforged/releases/download/v0.6.0/Reforged-Setup-0.6.0.exe) · [Checksums](https://github.com/Teodorito1991/granstream-reforged/releases/download/v0.6.0/SHA256SUMS.txt) · [Build from source](CONTRIBUTING.md). The installer is unsigned.
 
 ![Launcher with original sky illustration, shown in v0.1](docs/launcher.jpg)
 
-## HD Eon
+## What’s new in v0.6.0
 
-Normal Play uses the verified local HD pack automatically with Vulkan and the Faithful preset. Press **B** to compare heads. The battle-capable core also replaces the head in fights. The first core covers exploration only. Without the pack the launcher uses stock Beetle. The [renderer source](https://github.com/Teodorito1991/granstream-reforged/tree/v0.5.1/renderer) is public. The game-derived model and private core binary are excluded from downloads. See [setup and test results](docs/PHASE2.md#hd-eon).
+Open **Graphics → Advanced HD → Asset lab** to scan texture dumps and prepare 2× review copies. Staging keeps live replacements separate.
+
+With a compatible private pack, one rigged GLB can now cover exploration and battle. The Vulkan renderer handles clothing layers, hand movement and depth against the sword and shield. Reimport your GLB with the updated core and profile. Look for **Works in battle**. See the [battle guide](docs/BATTLE.md) and [renderer source](https://github.com/Teodorito1991/granstream-reforged/tree/v0.6.0/renderer).
+
+**Fresh installs use stock Beetle or Mednafen.** The installer excludes the game, BIOS, character models, private rig profile and custom core binary. The local character demo requires these separate files.
 
 ## Start playing
 

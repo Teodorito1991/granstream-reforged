@@ -36,7 +36,7 @@ CHOICES = {
     'control_scheme': ['Classic', 'Modern Action'],
 }
 DEFAULT = dict(
-    hd_eon=True, crisp_sprites=False, focus_speed=100, speed=3, fullscreen=False, stats=False, states=False,
+    hd_body=True, hd_eon=True, crisp_sprites=False, focus_speed=100, speed=3, fullscreen=False, stats=False, states=False,
     med_preset='Original', med_shader='none', med_scale=3, med_scanlines=0,
     med_stretch='aspect', med_videoip=0,
     beetle_preset='Faithful', beetle_driver='vulkan', beetle_wide=False,
@@ -212,6 +212,9 @@ def resolve(p, backend):
         else:
             out.update(beetle_ssaa=False, beetle_cpu='100%(native)', beetle_gte_oc=False)
             where = 'exploration and battle' if beetle.eon_battle(HOME / 'eon') else 'exploration'
+            if out['hd_body'] and beetle.eon_body(HOME / 'eon'):
+                both = beetle.body_format(HOME / 'eon' / beetle.EON_BODY) == 3
+                where += ', with the HD body in both' if both else ', with the HD body in exploration'
             notes.append(f'HD Eon active in {where}. B switches heads. Native clock, SSAA off.')
     else:
         out['hd_eon'] = False

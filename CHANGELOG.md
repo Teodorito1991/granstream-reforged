@@ -1,3 +1,17 @@
+# v0.6.0
+
+- Switched RetroArch to XAudio2 to avoid silent playback when WASAPI rejects the device format.
+- Added Asset lab for local GLB imports, body visibility, texture scans, isolated 2× staging and rollback.
+- Protected existing partial files during staging and rejected unknown manifests.
+
+- The replacement body now works in battle too, with profiles for eight armours (one tested live), from the same GLB. Its hands grip the sword and shield. It needs the new local core, the new private profile and a fresh import. See [The body in battle](docs/BATTLE.md).
+- With Vulkan, the replacement body, the shield and the sword are compared by the pixel. Clothes no longer show through each other in jagged patches, nor an arm through the shield.
+- Joints stay round and in place while the game squashes a part between two poses.
+- The exploration body can have a texture, metal shine and ordered clothing layers, and bent joints keep their width. This needs the new local core. Older body files draw as before. See [Clothing detail](docs/CLOTH.md).
+- The renderer can replace Eon's whole body in exploration with a mesh that bends at the joints. It needs a new local core and a body file made by the player. No model is included.
+- Added `tools/rig_import.py`, which turns a rigged GLB into that file and writes a template to model on.
+- The original body stays when the parts do not line up, and while his clothes turn into armour. The HD head is unchanged. See [Articulated body](docs/ARTICULATED.md).
+
 # v0.5.1 - HD battle support
 
 - HD Eon now covers battles with an updated local core and the same model file. The first core still works for exploration.

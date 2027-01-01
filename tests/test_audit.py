@@ -52,6 +52,9 @@ class RetroArchConfig(unittest.TestCase):
         return settings(beetle.compile_config(self.root, self.root / 'sys', self.root / 'sav', self.root / 'core.cfg',
                                               self.root / 'cheats', dict(self.p, **changes)))
 
+    def test_windows_audio_driver(self):
+        self.assertEqual(self.config()['audio_driver'], '"xaudio"')
+
     def test_video_driver_can_load_slang(self):
         for choice, driver, renderer in (('vulkan', 'vulkan', 'hardware_vk'), ('gl', 'glcore', 'hardware_gl')):
             self.assertEqual(self.config(beetle_driver=choice)['video_driver'], f'"{driver}"')
@@ -405,7 +408,7 @@ class Windows(unittest.TestCase):
         for open_it, rows in ((self.a.open_slots, 15), (self.a.open_backups, 25), (self.a.open_cheats, 14),
                               (self.a.open_modifiers, len(diff.MODIFIERS)), (self.a.open_guide, guide.progress_count([])[1]),
                               (lambda: self.a.open_gallery(sorted(shots.glob('*.png'))), 50),
-                              (self.a.open_caps, 0), (self.a.open_beetle_advanced, 0), (self.a.open_texture_studio, 0)):
+                              (self.a.open_caps, 0), (self.a.open_beetle_advanced, 0), (self.a.open_texture_studio, 0), (self.a.open_asset_lab, 0)):
             open_it()
             win = self.window()
             if rows == 50:

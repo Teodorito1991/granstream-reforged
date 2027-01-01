@@ -22,11 +22,15 @@ import beetle
 import difficulty as diff
 import textures as tex
 import guide
+import sys
+sys.path.insert(0, str(launch.ROOT))
+from tools import rig_import
+from tools.environment.staging import stage_environment, rollback_staging
 
 INK, BG, PANEL, FIELD = '#07121e', '#0c1a29', '#14273a', '#203951'
 GOLD, WHITE, MUTED = '#f2cb85', '#fff4da', '#afc6d6'
 PAGES = ['Home', 'Graphics', 'Difficulty', 'Controls', 'Saves', 'Profiles', 'Diagnostics']
-VERSION = 'v0.5.1'
+VERSION = 'v0.6.0'
 
 
 def label(parent, text, size=15, color=WHITE, family='Segoe UI'):
@@ -483,8 +487,102 @@ class App(tk.Tk):
         bar = tk.Frame(frame, bg=BG)
         bar.pack(fill='x', pady=(10, 0))
         button(bar, 'HD Texture Studio…', lambda: (win.destroy(), self.open_texture_studio()), True).pack(side='left')
+        button(bar, 'Asset lab…', lambda: (win.destroy(), self.open_asset_lab()), padx=8).pack(side='left', padx=6)
         button(bar, 'Open textures folder', open_tex).pack(side='left', padx=8)
         button(bar, 'Close', win.destroy).pack(side='right')
+
+    def open_asset_lab(self, result=''):
+        win, frame = self.dialog('Reforged · Asset lab', 650, 400, 'Asset lab')
+        cue = self.db['paths'][0]
+        source = tex.dump_dir(cue) if cue else None
+        stage = m.DATA / 'env-staging'
+        pack = m.HOME / 'eon'
+        profile = pack / 'eon_profile.json'
+
+        def run(action):
+            if action in ('scan', 'stage') and (not source or not source.is_dir()):
+                msg.showinfo('No texture dump', 'Select a disc and use Dump Textures in Advanced HD first.', parent=win)
+                return
+            if action == 'undo' and not msg.askyesno('Clear staged textures',
+                    'Remove the generated PNGs tracked by the staging manifest?', parent=win):
+                return
+            model = None
+            if action == 'import':
+                name = files.askopenfilename(parent=win, filetypes=[('Rigged GLB', '*.glb')])
+                if not name:
+                    return
+                model = Path(name)
+                if (pack / beetle.EON_BODY).exists() and not msg.askyesno('Replace local body',
+                        'Use this mesh? The current rig will be backed up.', parent=win):
+                    return
+
+            def work():
+                try:
+                    with launch.locked(m.DATA):
+                        if model:
+                            raw, report = rig_import.build(profile, model, version=beetle.eon_format(pack) or 1)
+                            rig_import.check(raw)
+                            target = pack / beetle.EON_BODY
+                            if target.is_file():
+                                cards.atomic(pack / 'backups' / f'body-{time.time_ns()}.rig', target.read_bytes())
+                            cards.atomic(target, raw)
+                            look = f"Texture {report['texture']}." if report['texture'] else 'Vertex colours.'
+                            look += ' Works in battle.' if report['battle'] else ' Exploration only.'
+                            return f"Imported {report['triangles']:,} triangles. {look} Enable Body and HD Eon to use it."
+                        if action == 'undo':
+                            return f"Removed {rollback_staging(stage)['removed']} staged textures."
+                        report = stage_environment(source, stage, dry_run=action == 'scan')
+                        summary, stats = report['summary'], report['stats']
+                        verb = 'to build' if action == 'scan' else 'built'
+                        return (f"{summary['valid']} valid  ·  {stats['enhanced']} {verb}  ·  {stats['cached']} cached"
+                                f"  ·  {stats['kept_unchanged']} skipped  ·  {stats['kept_unmanaged']} protected\n"
+                                f"{summary['malformed']} malformed  ·  {stats['failed']} failed")
+                except Exception as error:
+                    logging.exception('Asset lab')
+                    return f'Could not finish. {error}'
+
+            def finish(text):
+                self.show('Graphics')
+                self.open_asset_lab(text)
+
+            win.destroy()
+            self.worker(work, finish, 'Preparing local assets…')
+
+        label(frame, 'Character model', 16, GOLD).pack(anchor='w', pady=(8, 2))
+        rig_ready = beetle.eon_body(pack)
+        if rig_ready:
+            scope = 'Exploration and battle' if beetle.body_format(pack / beetle.EON_BODY) == 3 else 'Exploration only'
+            text = scope + '  ·  Requires HD Eon and Vulkan.'
+        else:
+            text = 'Requires a compatible local renderer, head pack and rig profile.'
+        label(frame, text, 13, MUTED).pack(anchor='w')
+        row = tk.Frame(frame, bg=BG)
+        row.pack(fill='x', pady=8)
+        enabled = self.profile['hd_body']
+
+        def toggle():
+            win.destroy()
+            self.change('hd_body', not enabled)
+            self.open_asset_lab(result)
+
+        if rig_ready:
+            button(row, 'Body on' if enabled else 'Body off', toggle,
+               enabled).pack(side='left')
+        if profile.is_file():
+            button(row, 'Import GLB…', lambda: run('import')).pack(side='left', padx=6)
+        label(frame, 'Environment textures   /   2×', 16, GOLD).pack(anchor='w', pady=(6, 2))
+        label(frame, 'Review copies in a separate folder. Your live texture pack stays unchanged.', 13, MUTED).pack(anchor='w')
+        row = tk.Frame(frame, bg=BG)
+        row.pack(fill='x', pady=10)
+        button(row, 'Scan', lambda: run('scan')).pack(side='left')
+        button(row, 'Stage 2×', lambda: run('stage'), True).pack(side='left', padx=6)
+        if stage.is_dir():
+            button(row, 'Open staging', lambda: os.startfile(stage)).pack(side='left')
+            button(row, 'Clear staged…', lambda: run('undo')).pack(side='left', padx=6)
+        button(frame, 'Close', win.destroy).pack(side='bottom', anchor='e')
+        info = label(frame, result or 'Scan estimates the work without writing textures.', 13, WHITE)
+        info.configure(wraplength=590)
+        info.pack(anchor='w')
 
     def open_texture_studio(self):
         win, frame = self.dialog('HD Texture Studio · Old ↔ Upgraded Slider', 700, 560, 'HD Texture Studio')

@@ -26,7 +26,7 @@ class IntegratedHD(unittest.TestCase):
         for name in beetle.EON_PACK:
             raw = name.encode()
             (self.pack / name).write_bytes(raw)
-            hashes[name] = (hashlib.sha256(raw).hexdigest(), hashlib.sha256(b'older ' + raw).hexdigest())
+            hashes[name] = tuple(hashlib.sha256(x + raw).hexdigest() for x in (b'', b'cloth ', b'body ', b'battle ', b'older '))
         self.source = beetle.card(self.data, cue).path
         cards.atomic(self.source, fixture('Original'))
         self.profile = m.fresh()['profiles']['Default']
@@ -61,12 +61,70 @@ class IntegratedHD(unittest.TestCase):
     def test_accepted_cores(self):
         core = self.pack / beetle.CORE_NAME
         self.assertIn('exploration and battle', ' '.join(m.resolve(self.profile, 'beetle')[1]))
+        core.write_bytes(b'battle ' + beetle.CORE_NAME.encode())
+        self.assertIn('exploration and battle', ' '.join(m.resolve(self.profile, 'beetle')[1]))
         core.write_bytes(b'older ' + beetle.CORE_NAME.encode())
         notes = ' '.join(m.resolve(self.profile, 'beetle')[1])
         self.assertIn('active in exploration.', notes)
         with patch.object(beetle.subprocess, 'call', return_value=0) as call:
             m.run(self.paths, self.profile)
         self.assertEqual(call.call_args.args[0][2].read_bytes(), core.read_bytes())
+
+    def test_body(self):
+        body = self.pack / beetle.EON_BODY
+        staged = self.data / 'beetle-hd' / 'system' / 'granstream-remaster' / beetle.EON_BODY
+        note = lambda: ' '.join(m.resolve(self.profile, 'beetle')[1])
+        with patch.object(beetle.subprocess, 'call', return_value=0) as call:
+            self.assertNotIn('HD body', note())
+            body.write_bytes(b'RMR1 made up')
+            self.assertIn('with the HD body in exploration', note())
+            m.run(self.paths, self.profile)
+            self.assertEqual(staged.read_bytes(), b'RMR1 made up')
+            self.profile['hd_body'] = False
+            m.run(self.paths, self.profile)
+            self.assertFalse(staged.exists())
+            self.assertTrue(body.exists())
+            self.assertNotIn('HD body', note())
+            self.profile['hd_body'] = True
+            # Each core reads its own format and those before it.
+            core = self.pack / beetle.CORE_NAME
+            core.write_bytes(b'body ' + beetle.CORE_NAME.encode())
+            self.assertIn('with the HD body in exploration', note())
+            self.assertEqual(beetle.eon_format(self.pack), 1)
+            body.write_bytes(b'RMR2 made up')
+            self.assertNotIn('HD body', note())
+            m.run(self.paths, self.profile)
+            self.assertFalse(staged.exists())
+            core.write_bytes(b'cloth ' + beetle.CORE_NAME.encode())
+            self.assertEqual(beetle.eon_format(self.pack), 2)
+            self.assertIn('with the HD body in exploration', note())
+            m.run(self.paths, self.profile)
+            self.assertEqual(staged.read_bytes(), b'RMR2 made up')
+            body.write_bytes(b'RMR3 made up')
+            self.assertNotIn('HD body', note())
+            m.run(self.paths, self.profile)
+            self.assertFalse(staged.exists())
+            core.write_bytes(beetle.CORE_NAME.encode())
+            self.assertEqual(beetle.eon_format(self.pack), 3)
+            self.assertIn('exploration and battle, with the HD body in both', note())
+            m.run(self.paths, self.profile)
+            self.assertEqual(staged.read_bytes(), b'RMR3 made up')
+            # An older core has no body support, and a removed body must not linger.
+            (self.pack / beetle.CORE_NAME).write_bytes(b'battle ' + beetle.CORE_NAME.encode())
+            self.assertNotIn('HD body', note())
+            m.run(self.paths, self.profile)
+            self.assertFalse(staged.exists())
+            (self.pack / beetle.CORE_NAME).write_bytes(beetle.CORE_NAME.encode())
+            m.run(self.paths, self.profile)
+            self.assertTrue(staged.exists())
+            body.unlink()
+            m.run(self.paths, self.profile)
+            self.assertFalse(staged.exists())
+            played = call.call_count
+            body.write_bytes(b'something else')
+            with self.assertRaises(ValueError):
+                m.run(self.paths, self.profile)
+            self.assertEqual(call.call_count, played)
 
     def test_invalid_inputs(self):
         with patch.object(beetle.subprocess, 'call') as call:
